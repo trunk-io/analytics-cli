@@ -2,7 +2,7 @@
 
 analytics-cli 1.0.0 uses only the Trunk API v2. It uploads only to test collections and takes only a v2 API key. Most runs need three changes: a v2 API key, a test collection id, and no removed flags.
 
-0.17.x stays available and keeps taking the organization token until December 1, 2027. Pin it while you move: it gets important fixes on the `0.17.x` branch, and no new features.
+0.17.x stays available and keeps taking the organization token until December 31, 2027. Pin it while you move: it gets important fixes on the `0.17.x` branch, and no new features.
 
 ## If you use analytics-uploader
 
