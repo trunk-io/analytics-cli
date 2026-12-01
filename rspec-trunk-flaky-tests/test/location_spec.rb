@@ -6,12 +6,14 @@ require_relative 'support/location_helpers'
 require 'rails/version'
 require 'rswag/specs'
 require 'rspec/core/sandbox'
+require 'tmpdir'
 
 # trunk-ignore(rubocop/Metrics/BlockLength)
 RSpec.describe 'reported test location' do
-  spec_file = './test/location_spec.rb'
-  helpers_file = './test/support/location_helpers.rb'
-  rswag_file = Rswag::Specs::ExampleGroupHelpers.instance_method(:run_test!).source_location.first
+  reported = ->(path) { RSpec::Trunk.repo_relative(RSpec::Core::Metadata.relative_path(path)) }
+  spec_file = reported.call(__FILE__)
+  helpers_file = reported.call(File.expand_path('support/location_helpers.rb', __dir__))
+  rswag_file = reported.call(Rswag::Specs::ExampleGroupHelpers.instance_method(:run_test!).source_location.first)
   lines = {}
 
   # trunk-ignore(rubocop/Metrics/AbcSize,rubocop/Metrics/MethodLength)
@@ -71,7 +73,8 @@ RSpec.describe 'reported test location' do
         end
         example = group.descendants.flat_map(&:examples).first
       end
-      expect(RSpec::Trunk.file_and_classname(example)).to eq([spec_file, 'test.location_spec'])
+      classname = spec_file.delete_prefix('./').delete_suffix('.rb').tr('/', '.')
+      expect(RSpec::Trunk.file_and_classname(example)).to eq([spec_file, classname])
     end
   end
 
@@ -82,5 +85,39 @@ RSpec.describe 'reported test location' do
       expect(locations.values.map(&:first)).to eq([spec_file, helpers_file, helpers_file, rswag_file])
       expect(locations['API is its own']).to eq([spec_file, lines[:own]])
     end
+  end
+end
+
+RSpec.describe 'reported test file' do
+  let(:root) { File.realpath(Dir.mktmpdir) }
+
+  after { FileUtils.rm_rf(root) }
+
+  it 'gives a file under the repo from the repo root' do
+    expect(RSpec::Trunk.repo_relative(File.join(root, 'app/spec/a_spec.rb'), root)).to eq('./app/spec/a_spec.rb')
+  end
+
+  it 'leaves a file outside the repo absolute' do
+    outside = File.join(File.dirname(root), 'elsewhere/a_spec.rb')
+    expect(RSpec::Trunk.repo_relative(outside, root)).to eq(outside)
+  end
+
+  it 'leaves a path RSpec already made relative alone' do
+    expect(RSpec::Trunk.repo_relative('./spec/a_spec.rb', root)).to eq('./spec/a_spec.rb')
+  end
+
+  it 'leaves the path absolute with no repo root' do
+    absolute = File.join(root, 'spec/a_spec.rb')
+    expect(RSpec::Trunk.repo_relative(absolute, nil)).to eq(absolute)
+  end
+
+  it 'finds a file reached through a symlink under the repo' do
+    FileUtils.mkdir_p(File.join(root, 'spec'))
+    FileUtils.touch(File.join(root, 'spec/a_spec.rb'))
+    link = "#{root}-link"
+    File.symlink(root, link)
+    expect(RSpec::Trunk.repo_relative(File.join(link, 'spec/a_spec.rb'), root)).to eq('./spec/a_spec.rb')
+  ensure
+    FileUtils.rm_f(link)
   end
 end
