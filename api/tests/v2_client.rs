@@ -808,7 +808,7 @@ fn refuses_an_organization_token_before_any_call() {
             "analytics-cli 1.0.0 needs a v2 API key",
             "https://app.trunk.io/settings/developer/api-tokens",
             "Upload test results",
-            "until December 1, 2027, pin analytics-cli 0.17.x",
+            "until December 31, 2027, pin analytics-cli 0.17.x",
         ] {
             assert!(message.contains(part), "{message}");
         }
