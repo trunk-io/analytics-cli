@@ -38,6 +38,7 @@
 #
 require 'rspec/core'
 require 'rspec/core/formatters/exception_presenter'
+require 'pathname'
 require 'time'
 require 'rspec_trunk_flaky_tests'
 
@@ -186,11 +187,48 @@ module RSpec
       # The file and line the example is reported at. With TRUNK_REPORT_SPEC_LOCATION, an example
       # defined outside its spec file is reported at the line in the spec that brought it in.
       def location(example)
+        file, line = rspec_location(example)
+        [repo_relative(file), line]
+      end
+
+      def rspec_location(example)
         metadata = example.metadata
         file = metadata[:rerun_file_path]
         return [metadata[:file_path], metadata[:line_number]] if !report_spec_location? || metadata[:file_path] == file
 
         [file, inclusion_line(metadata, file) || group_line(example, file) || metadata[:line_number]]
+      end
+
+      # RSpec gives a file outside the working directory as an absolute path, which would put the
+      # host's checkout path into the test's id. No ./ prefix, which would collide with RSpec's paths.
+      def repo_relative(file, root = nil)
+        return file unless file && File.absolute_path?(file)
+
+        root ||= repo_root
+        root ? relative_to(file, root) : file
+      end
+
+      def relative_to(file, root)
+        relative = Pathname.new(real_path(file)).relative_path_from(root).to_s
+        relative.start_with?('../') ? file : relative
+      rescue ArgumentError
+        file
+      end
+
+      def repo_root
+        return @repo_root if defined?(@repo_root)
+
+        root = ENV.fetch('TRUNK_REPO_ROOT', '').strip
+        root = IO.popen(%w[git rev-parse --show-toplevel], err: File::NULL, &:read).strip if root.empty?
+        @repo_root = root.empty? ? nil : real_path(File.expand_path(root))
+      rescue SystemCallError
+        @repo_root = nil
+      end
+
+      def real_path(path)
+        File.realpath(path)
+      rescue SystemCallError
+        path
       end
 
       def inclusion_line(metadata, file)
