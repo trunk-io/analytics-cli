@@ -88,13 +88,14 @@ RSpec.describe 'reported test location' do
   end
 end
 
+# trunk-ignore(rubocop/Metrics/BlockLength)
 RSpec.describe 'reported test file' do
   let(:root) { File.realpath(Dir.mktmpdir) }
 
   after { FileUtils.rm_rf(root) }
 
   it 'gives a file under the repo from the repo root' do
-    expect(RSpec::Trunk.repo_relative(File.join(root, 'app/spec/a_spec.rb'), root)).to eq('./app/spec/a_spec.rb')
+    expect(RSpec::Trunk.repo_relative(File.join(root, 'app/spec/a_spec.rb'), root)).to eq('app/spec/a_spec.rb')
   end
 
   it 'leaves a file outside the repo absolute' do
@@ -107,8 +108,9 @@ RSpec.describe 'reported test file' do
   end
 
   it 'leaves the path absolute with no repo root' do
+    allow(RSpec::Trunk).to receive(:repo_root).and_return(nil)
     absolute = File.join(root, 'spec/a_spec.rb')
-    expect(RSpec::Trunk.repo_relative(absolute, nil)).to eq(absolute)
+    expect(RSpec::Trunk.repo_relative(absolute)).to eq(absolute)
   end
 
   it 'finds a file reached through a symlink under the repo' do
@@ -116,8 +118,28 @@ RSpec.describe 'reported test file' do
     FileUtils.touch(File.join(root, 'spec/a_spec.rb'))
     link = "#{root}-link"
     File.symlink(root, link)
-    expect(RSpec::Trunk.repo_relative(File.join(link, 'spec/a_spec.rb'), root)).to eq('./spec/a_spec.rb')
+    expect(RSpec::Trunk.repo_relative(File.join(link, 'spec/a_spec.rb'), root)).to eq('spec/a_spec.rb')
   ensure
     FileUtils.rm_f(link)
+  end
+
+  it 'reports an example in a spec outside the working directory from the repo root' do
+    allow(RSpec::Trunk).to receive(:repo_root).and_return(root)
+    spec = File.join(root, 'spec/a_spec.rb')
+    FileUtils.mkdir_p(File.dirname(spec))
+    File.write(spec, "RSpec.describe('API') { it('works') { expect(1).to eq(1) } }\n")
+    example = nil
+    RSpec::Core::Sandbox.sandboxed do |_config|
+      load spec
+      example = RSpec.world.example_groups.first.examples.first
+    end
+    expect(RSpec::Trunk.location(example)).to eq(['spec/a_spec.rb', 1])
+    expect(RSpec::Trunk.file_and_classname(example)).to eq(['spec/a_spec.rb', 'spec.a_spec'])
+  end
+
+  it 'does not look up the repo root for a relative path' do
+    allow(RSpec::Trunk).to receive(:repo_root)
+    RSpec::Trunk.repo_relative('./spec/a_spec.rb')
+    expect(RSpec::Trunk).not_to have_received(:repo_root)
   end
 end

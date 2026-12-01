@@ -178,7 +178,7 @@ Understanding the quarantining flow helps you know what to expect when using thi
 3. **Quarantine Check and Exception Override**
 
    - When a test fails, the gem:
-     - Generates a unique test identifier based on the test's location, name, classname, and file path (relative to the working directory, or to the repository root for a file outside it)
+     - Generates a unique test identifier based on the test's location, name, classname, and file path. The path is relative to the working directory; a file outside it is given relative to the repository root (`TRUNK_REPO_ROOT`, or git's top level), or as an absolute path when it is outside the repository too. Earlier versions gave every file outside the working directory as an absolute path, so on upgrade the tests in such a file under the repository get new ids, with no history, and quarantines set on their old ids no longer apply.
      - Checks if this identifier exists in the cached quarantine list
      - If **quarantined**: Stores the exception in test metadata but returns `nil` instead of setting the exception. This makes RSpec treat the test as **passing**, even though it actually failed.
      - If **not quarantined**: Sets the exception normally, causing RSpec to mark the test as failed.

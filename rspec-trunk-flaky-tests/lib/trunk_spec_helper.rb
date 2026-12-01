@@ -200,12 +200,17 @@ module RSpec
       end
 
       # RSpec gives a file outside the working directory as an absolute path, which would put the
-      # host's checkout path into the test's id. Paths RSpec already made relative are left alone.
-      def repo_relative(file, root = repo_root)
-        return file unless root && file && File.absolute_path?(file)
+      # host's checkout path into the test's id. No ./ prefix, which would collide with RSpec's paths.
+      def repo_relative(file, root = nil)
+        return file unless file && File.absolute_path?(file)
 
+        root ||= repo_root
+        root ? relative_to(file, root) : file
+      end
+
+      def relative_to(file, root)
         relative = Pathname.new(real_path(file)).relative_path_from(root).to_s
-        relative.start_with?('../') || relative == '..' ? file : "./#{relative}"
+        relative.start_with?('../') ? file : relative
       rescue ArgumentError
         file
       end
