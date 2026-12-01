@@ -7,7 +7,7 @@ use std::{
 use codeowners::CodeOwners;
 #[cfg(feature = "bindings")]
 use prost::Message;
-use prost_wkt_types::Timestamp;
+use proto::Timestamp;
 use proto::test_context::test_run::{
     AttemptNumber, BazelRunInformation, CodeOwner, LineNumber, TestCaseRun, TestCaseRunStatus,
     TestOutput, test_case_run::TestRunnerInformation,
@@ -1219,7 +1219,7 @@ mod tests {
         CodeOwners,
         OwnersSource::{self, GitHub, GitLab},
     };
-    use prost_wkt_types::Timestamp;
+    use proto::Timestamp;
     use proto::test_context::test_run::{
         AttemptNumber, LineNumber, TestCaseRun, TestCaseRunStatus, TestOutput,
     };

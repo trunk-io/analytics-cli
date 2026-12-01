@@ -10,7 +10,7 @@ fn main() {
     .unwrap();
     prost_build::Config::new()
         .type_attribute(".", "#[derive(serde::Serialize,serde::Deserialize)]")
-        .extern_path(".google.protobuf.Timestamp", "::prost_wkt_types::Timestamp")
+        .extern_path(".google.protobuf.Timestamp", "crate::Timestamp")
         .compile_fds(file_descriptors)
         .unwrap();
 }

@@ -74,7 +74,7 @@ fn parse_quick_junit_to_bindings() {
 fn parse_test_report_to_bindings() {
     use chrono::{Days, Utc};
     use context::junit::validator::validate;
-    use prost_wkt_types::Timestamp;
+    use proto::Timestamp;
     use proto::test_context::test_run::TestOutput;
     let two_days_ago = Utc::now()
         .checked_sub_days(Days::new(2))
@@ -373,7 +373,7 @@ fn test_junit_conversion_paths() {
 #[test]
 fn test_validate_preserves_codeowners_in_valid_test_suites() {
     use context::junit::validator::validate;
-    use prost_wkt_types::Timestamp;
+    use proto::Timestamp;
     let test_started_at = Timestamp {
         seconds: chrono::Utc::now().timestamp(),
         nanos: 0,

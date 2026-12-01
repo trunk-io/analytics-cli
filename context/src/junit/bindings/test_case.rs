@@ -20,8 +20,8 @@ struct TimestampWrapper {
     timestamp_micros: i64,
 }
 
-impl From<prost_wkt_types::Timestamp> for TimestampWrapper {
-    fn from(value: prost_wkt_types::Timestamp) -> Self {
+impl From<proto::Timestamp> for TimestampWrapper {
+    fn from(value: proto::Timestamp) -> Self {
         let datetime = chrono::DateTime::from(value.clone());
         TimestampWrapper {
             datetime,

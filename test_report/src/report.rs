@@ -20,7 +20,7 @@ use codeowners::CodeOwners;
 use context::repo::{BundleRepo, RepoUrlParts};
 #[cfg(feature = "ruby")]
 use magnus::{Module, Object, value::ReprValue};
-use prost_wkt_types::Timestamp;
+use proto::Timestamp;
 use proto::test_context::test_run::{
     AttemptNumber, CodeOwner, LineNumber, TestCaseRun, TestCaseRunStatus, TestOutput,
     TestReport as TestReportProto, TestResult, UploaderMetadata,
