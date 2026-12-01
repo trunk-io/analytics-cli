@@ -36,7 +36,7 @@ RSpec.describe 'TRUNK_API_TOKEN' do
       expect(stderr).to include('Trunk Flaky Tests: This Trunk token is not a v2 API key.')
       expect(stderr).to include('https://app.trunk.io/settings/developer/api-tokens')
       expect(stderr).to include('Upload test results')
-      expect(stderr).to include('until December 1, 2027, pin analytics-cli 0.17.x')
+      expect(stderr).to include('until December 31, 2027, pin analytics-cli 0.17.x')
       expect(stderr).to include('To run without Trunk, set DISABLE_RSPEC_TRUNK_FLAKY_TESTS=true.')
     end
   end

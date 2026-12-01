@@ -24,7 +24,7 @@ This is downloaded automatically using the [Trunk launcher][launcher] and when u
 
 With the trunk CLI, store the key once with `trunk auth api-key set`, and `trunk flakytests` passes a credential for you. It may pass a short-lived Trunk token instead of the key; you don't need to manage it.
 
-analytics-cli 1.0.0 refuses any other token, the organization token included, before it calls Trunk. Pin analytics-cli 0.17.x to keep using the organization token until December 1, 2027. To upgrade from 0.17.x, see [UPGRADING.md](UPGRADING.md).
+analytics-cli 1.0.0 refuses any other token, the organization token included, before it calls Trunk. Pin analytics-cli 0.17.x to keep using the organization token until December 31, 2027. To upgrade from 0.17.x, see [UPGRADING.md](UPGRADING.md).
 
 If Trunk answers `403` because the key lacks the Upload test results permission, edit the key on the API Keys screen to add it.
 
