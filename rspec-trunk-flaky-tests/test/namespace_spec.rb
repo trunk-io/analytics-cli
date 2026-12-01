@@ -25,6 +25,7 @@ RSpec.describe 'global namespace' do
       require 'rspec/core/formatters/exception_presenter'
       require 'time'
       require 'json'
+      require 'pathname'
 
       owned = ->(name) { name == 'RSpec::Trunk' || name.start_with?('RSpec::Trunk::') }
       # RubyGems and Bundler define things lazily while resolving any require.
