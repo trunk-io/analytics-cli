@@ -27,7 +27,6 @@ log = "0.4.14"
 gix = { version = "0.74.0", default-features = false, features = [
 ], optional = true }
 http = "1.1.0"
-prost-wkt-types = { version = "0.5.1", features = ["vendored-protox"] }
 tokio = { version = "*", default-features = false, features = [
   "rt-multi-thread",
   "macros",
@@ -44,10 +43,14 @@ reqwest = { version = "0.12.5", default-features = false, features = [
 ] }
 codeowners = { path = "../codeowners" }
 xcresult = { path = "../xcresult" }
-sentry = "=0.36.0"
+sentry = { version = "=0.36.0", default-features = false, features = [
+  "backtrace",
+  "contexts",
+  "debug-images",
+  "panic",
+  "reqwest",
+] }
 sentry-tracing = "0.36.0"
-openssl = { version = "0.10.80", features = ["vendored"] }
-openssl-src = { version = "=300.3.1", optional = true }
 quick-junit = "0.5.0"
 schemars = "1.2"
 serde = { version = "1.0.215", features = ["derive"] }
@@ -57,7 +60,7 @@ clap-verbosity-flag = "3.0.2"
 proto = { path = "../proto" }
 regex = "1.11.1"
 lazy_static = "1.5.0"
-prost = "0.12.6"
+prost = "0.14"
 # TODO: Switch to superconsole 0.3.0 once it's released: https://github.com/facebookincubator/superconsole/issues/13
 # The fork adds facebookincubator/superconsole#15 to v2026.10.19.00 so the crate builds on illumos.
 superconsole = { git = "https://github.com/trunk-io/superconsole.git", rev = "c09da207332c219e09d8b8688f5cb8b3ebd362d1" }
@@ -74,7 +77,6 @@ junit-mock = { path = "../junit-mock" }
 more-asserts = "0.3.1"
 predicates = "3.0.3"
 pretty_assertions = "0.6"
-prost-wkt-types = { version = "0.5.1", features = ["vendored-protox"] }
 rstest = "0.26.1"
 
 [build-dependencies]

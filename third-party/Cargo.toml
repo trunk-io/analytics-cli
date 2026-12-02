@@ -5,7 +5,13 @@ edition = "2024"
 
 [dependencies]
 # must be kept in sync with sentry-log
-sentry = { version = "=0.36.0", features = ["debug-images"] }
+sentry = { version = "=0.36.0", default-features = false, features = [
+  "backtrace",
+  "contexts",
+  "debug-images",
+  "panic",
+  "reqwest",
+] }
 
 [features]
 force-sentry-env-dev = []

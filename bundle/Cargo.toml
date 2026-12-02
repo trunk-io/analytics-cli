@@ -16,7 +16,7 @@ js-sys = { version = "0.3.70", optional = true }
 chrono = { version = "0.4.38", features = ["serde"] }
 proto = { path = "../proto" }
 constants = { path = "../constants" }
-prost = "0.12.6"
+prost = "0.14"
 context = { path = "../context", default-features = false, features = [
   "bindings",
 ] }

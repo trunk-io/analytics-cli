@@ -419,11 +419,11 @@ fn bazel_run_information_from_bep_xml(
     BazelRunInformation {
         label,
         attempt_number: xml_file.attempt,
-        started_at: xml_file.start_time.map(|time| prost_wkt_types::Timestamp {
+        started_at: xml_file.start_time.map(|time| proto::Timestamp {
             seconds: time.timestamp(),
             nanos: time.timestamp_subsec_nanos() as i32,
         }),
-        finished_at: xml_file.end_time.map(|time| prost_wkt_types::Timestamp {
+        finished_at: xml_file.end_time.map(|time| proto::Timestamp {
             seconds: time.timestamp(),
             nanos: time.timestamp_subsec_nanos() as i32,
         }),

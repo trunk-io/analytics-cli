@@ -8,6 +8,8 @@ The protos in `proto/` are from **Bazel 9.0.1**.
 
 The JSON parser skips fields and enum values these protos don't have (`ignore_unknown_fields`, `ignore_unknown_enum_variants` in `build.rs`), so a newer Bazel's JSON still parses; an unknown enum value reads as the enum's default. Update the protos when we need what a new Bazel adds.
 
+Only the `TestResult` and `TestSummary` payloads are generated (`KEPT_PAYLOADS` in `build.rs`); every other payload decodes as an unknown field. Their events are re-serialized into the upload bundle's `bazel_bep.json`, so the kept messages stay whole.
+
 ## Updating Protos for New Bazel Versions
 
 ### Current Situation
@@ -35,7 +37,7 @@ When a new Bazel version is released, follow these steps to update the proto def
      - `src/main/protobuf/`: `action_cache.proto`, `command_line.proto`, `failure_details.proto`, `invocation_policy.proto`, `option_filters.proto` and `strategy_policy.proto`
      - `third_party/googleapis/google/devtools/build/v1/`: `build_events.proto` and `publish_build_event.proto`
    - Every file sits directly in `bazel-bep/proto/`, so rewrite each `import "src/main/…/<name>.proto"` to `import "<name>.proto"`.
-   - A new proto package needs a module in `src/lib.rs`, as `blaze.strategy_policy` has.
+   - `build.rs` generates code only for the `BuildEvent` payloads in `KEPT_PAYLOADS` and the types they reach, to keep the release binary small. To read another payload, add it there, and add a module in `src/lib.rs` if it reaches a type in a new proto package.
 
 2. **Download the updated proto files**
 

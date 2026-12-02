@@ -10,7 +10,13 @@ context = { path = "../context" }
 axum = { version = "0.7.5", features = ["macros"] }
 git2 = "0.20.4"
 proto = { version = "0.0.0", path = "../proto" }
-sentry = "=0.36.0"
+sentry = { version = "=0.36.0", default-features = false, features = [
+  "backtrace",
+  "contexts",
+  "debug-images",
+  "panic",
+  "reqwest",
+] }
 serde = { version = "1.0.215", default-features = false, features = ["derive"] }
 serde_json = "1.0.133"
 tar = { version = "0.4.46", default-features = false }
@@ -21,5 +27,5 @@ tokio = { version = "*", default-features = false, features = [
   "macros",
 ] }
 tracing = "0.1.41"
-prost = "0.12.6"
+prost = "0.14"
 zstd = { version = "0.13.0", default-features = false }

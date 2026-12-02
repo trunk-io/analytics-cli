@@ -29,7 +29,7 @@ tracing = "0.1.41"
 url = "2.5.4"
 uuid = "1.10.0"
 proto = { version = "0.0.0", path = "../proto" }
-prost = "0.12.6"
+prost = "0.14"
 
 [dev-dependencies]
 axum = { version = "0.7.5", features = ["macros"] }
