@@ -29,6 +29,9 @@ pub const TRUNK_API_CLIENT_RETRY_DEADLINE_SECS_ENV: &str = "TRUNK_API_CLIENT_RET
 
 // Trunk CLI environment variable names for configuration overrides
 pub const TRUNK_API_TOKEN_ENV: &str = "TRUNK_API_TOKEN";
+/// Set by the `trunk` CLI when it runs this one as a child: where to write why the run ended
+/// (`cli/src/outcome.rs`).
+pub const TRUNK_ANALYTICS_CLI_OUTCOME_FILE_ENV: &str = "TRUNK_ANALYTICS_CLI_OUTCOME_FILE";
 pub const TRUNK_ALLOW_FORKED_PR_UPLOADS_ENV: &str = "TRUNK_ALLOW_FORKED_PR_UPLOADS";
 pub const TRUNK_ORG_URL_SLUG_ENV: &str = "TRUNK_ORG_URL_SLUG";
 pub const TRUNK_TEST_COLLECTION_ID_ENV: &str = "TRUNK_TEST_COLLECTION_ID";

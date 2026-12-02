@@ -120,6 +120,13 @@ The slug also travels with the upload requests, builds the org-scoped links we p
 
 `validate` is the one exception. It runs entirely locally and does not accept the flag, so `Cli::org_url_slug()` returns the placeholder `"not used"` for that subcommand — errors from `validate` land in Sentry with that placeholder tag rather than a real org.
 
+### The Outcome File Is a Contract with the `trunk` CLI
+
+`trunk flakytests` runs this CLI as a child and reports how each run ended. The exit code can't tell failed tests from a failure of this CLI (`test` and `upload --test-process-exit-code` pass the test process's code through, and `cargo test` exits 101, like a panic here), so `trunk` sets `TRUNK_ANALYTICS_CLI_OUTCOME_FILE` and the run writes its cause there (`cli/src/outcome.rs`): `running` first, then one of the `Cause` names on every exit path, `crash` from the panic hook. `trunk` reports an analytics-cli `crash` (or a file left at `running`) as an error that pages Trunk's on-call, and every other cause as INFO or WARN. So:
+
+- A new exit path must call `outcome::finish` (or go through `close_out_and_exit`); one that doesn't leaves `running` and reads as a crash.
+- The cause names are matched by trunk2's `cli-core` (`analytics_cli::Cause`); a renamed or new name reads there as `unknown` until it is added on both sides.
+
 ### Superconsole
 
 The `superconsole` library is used for **surfacing information to users**. This is the primary mechanism for displaying:

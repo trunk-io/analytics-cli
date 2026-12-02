@@ -20,6 +20,7 @@ use trunk_analytics_cli::{
     context::gather_debug_props,
     error_report::ErrorReport,
     exit_code::ExitCode,
+    outcome::{self, Cause},
     summary_output::{
         ErrorSummary, UploadCommand, UploadReport, ValidateReport, github, json,
         text::{self, SummaryFileText, TextOptions},
@@ -180,6 +181,7 @@ struct GithubAnnotationsArgs {
 /// nothing else is written to stdout around it.
 fn close_out_and_exit(
     exit_code: ExitCode,
+    cause: Cause,
     json: Option<json::Report>,
     guard: ClientInitGuard,
     render_sender: Sender<DisplayMessage>,
@@ -194,16 +196,24 @@ fn close_out_and_exit(
             Err(error) => tracing::error!("Failed to print the summary as JSON: {error:?}"),
         }
     }
+    outcome::finish(cause, exit_code.code());
     std::process::exit(exit_code.code())
 }
 
 // "the Sentry client must be initialized before starting an async runtime or spawning threads"
 // https://docs.sentry.io/platforms/rust/#async-main-function
 fn main() -> anyhow::Result<()> {
-    let cli = Cli::parse();
+    outcome::start();
+    outcome::record_panics();
+    let cli = Cli::try_parse().unwrap_or_else(|error| {
+        outcome::finish(Cause::of_parse_error(error.exit_code()), error.exit_code());
+        error.exit()
+    });
     // Before Sentry and logging start, so stdout carries only the workflow commands.
     if let Commands::GithubAnnotations(args) = &cli.command {
-        std::process::exit(github::run(&args.summary_file).code());
+        let exit_code = github::run(&args.summary_file);
+        outcome::finish(Cause::of_github_annotations(exit_code), exit_code.code());
+        std::process::exit(exit_code.code());
     }
 
     let release_name = format!("analytics-cli@{}", env!("CARGO_PKG_VERSION"));
@@ -243,7 +253,14 @@ fn main() -> anyhow::Result<()> {
                     tracing::warn!(
                         "Received termination signal; aborting in-flight work and shutting down."
                     );
-                    close_out_and_exit(exit_code, None, guard, render_sender, render_handle)
+                    close_out_and_exit(
+                        exit_code,
+                        Cause::Canceled,
+                        None,
+                        guard,
+                        render_sender,
+                        render_handle,
+                    )
                 }
                 MainOutcome::Finished(Ok(Report::Upload(report, options))) => {
                     show(
@@ -271,6 +288,7 @@ fn main() -> anyhow::Result<()> {
                     );
                     close_out_and_exit(
                         report.cli_exit_code(),
+                        Cause::of_upload(&report),
                         json,
                         guard,
                         render_sender,
@@ -296,11 +314,25 @@ fn main() -> anyhow::Result<()> {
                         }
                         OutputFormat::Json => Some(json::Report::Validate(&report)),
                     };
-                    close_out_and_exit(report.exit_code, json, guard, render_sender, render_handle)
+                    close_out_and_exit(
+                        report.exit_code,
+                        Cause::of_validate(&report),
+                        json,
+                        guard,
+                        render_sender,
+                        render_handle,
+                    )
                 }
                 MainOutcome::Finished(Ok(Report::SummaryOutputSchema)) => {
                     println!("{}", serde_json::to_string_pretty(&json::Report::schema())?);
-                    close_out_and_exit(ExitCode::Success, None, guard, render_sender, render_handle)
+                    close_out_and_exit(
+                        ExitCode::Success,
+                        Cause::Success,
+                        None,
+                        guard,
+                        render_sender,
+                        render_handle,
+                    )
                 }
                 MainOutcome::Finished(Err(error)) => {
                     let error = ErrorSummary::new(&ErrorReport::new(error, org_url_slug, None));
@@ -318,7 +350,14 @@ fn main() -> anyhow::Result<()> {
                     );
                     let json = (output_format == OutputFormat::Json)
                         .then_some(json::Report::Error(&error));
-                    close_out_and_exit(exit_code, json, guard, render_sender, render_handle)
+                    close_out_and_exit(
+                        exit_code,
+                        Cause::of_error(&error),
+                        json,
+                        guard,
+                        render_sender,
+                        render_handle,
+                    )
                 }
             }
         })

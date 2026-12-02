@@ -130,6 +130,9 @@ pub async fn run_test_command<T: AsRef<str>>(
                 .map(|s| s.as_ref())
                 .collect::<Vec<_>>(),
         )
+        // The outcome file is this run's (`outcome.rs`): an analytics-cli the test command runs
+        // must not write over it.
+        .env_remove(constants::TRUNK_ANALYTICS_CLI_OUTCOME_FILE_ENV)
         .stdout(Stdio::inherit())
         .stderr(Stdio::inherit())
         .spawn()
