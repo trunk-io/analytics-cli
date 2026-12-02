@@ -26,8 +26,8 @@ resolver = "2"
 strip = true
 codegen-units = 1
 debug = false
-lto = "thin"
-opt-level = "s"
+lto = "fat"
+opt-level = "z"
 panic = "abort"
 
 [profile.release-with-debug]

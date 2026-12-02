@@ -25,7 +25,7 @@ use constants::{
 };
 use context::repo::RepoUrlParts;
 use prost::Message;
-use prost_wkt_types::Timestamp;
+use proto::Timestamp;
 use proto::test_context::test_run::{AttemptNumber, TestCaseRunStatus, TestOutput, TestReport};
 use serial_test::serial;
 use tempfile::{TempDir, tempdir};
