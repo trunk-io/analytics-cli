@@ -229,7 +229,7 @@ jobs:
       - name: Analytics Cli Smoke Test Failure
         uses: slackapi/slack-github-action@v1
         with:
-          channel-id: production-notifications
+          channel-id: team-ci-and-tests-alerts
           payload: |
             {
               "blocks": [
