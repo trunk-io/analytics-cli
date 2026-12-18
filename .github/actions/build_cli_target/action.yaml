@@ -1,5 +1,5 @@
 name: Build CLI Target
-description: Build release binary for target. An uncompressed binary with debug info is created as trunk-analytics-cli.debug, and a stripped, compressed binary is created as trunk-analytics-cli.
+description: Build release binary for target. An uncompressed binary with debug info is created as trunk-analytics-cli.debug (trunk-analytics-cli.debug.exe on Windows), and a stripped, compressed binary is created as trunk-analytics-cli.
 
 inputs:
   target:
