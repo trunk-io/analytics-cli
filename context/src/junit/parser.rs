@@ -1,4 +1,5 @@
 use std::{
+    collections::HashMap,
     fmt::{Display, Formatter, Result},
     io::BufRead,
     mem,
@@ -228,6 +229,8 @@ impl JunitParser {
             test_runner_config,
         } = options;
         let mut test_case_runs = Vec::new();
+        // Test cases often share a file, and matching a path against a large CODEOWNERS is slow
+        let mut codeowners_by_path: HashMap<String, Vec<String>> = HashMap::new();
         for report in self.reports {
             for test_suite in report.test_suites {
                 let single_test_case = test_suite.test_cases.len() == 1;
@@ -397,9 +400,14 @@ impl JunitParser {
                             None
                         };
                         if let Some(path) = codeowners_path {
-                            let resolved: Option<Vec<String>> = codeowners
-                                .as_ref()
-                                .map(|co| codeowners::flatten_code_owners(co, &path));
+                            let resolved: Option<Vec<String>> = codeowners.as_ref().map(|co| {
+                                codeowners_by_path
+                                    .entry(path)
+                                    .or_insert_with_key(|path| {
+                                        codeowners::flatten_code_owners(co, path)
+                                    })
+                                    .clone()
+                            });
                             if let Some(resolved) = resolved {
                                 test_case_run.codeowners = resolved
                                     .into_iter()
@@ -1402,6 +1410,56 @@ mod tests {
         assert_eq!(test_case_run2.attempt_index, None);
         assert!(!test_case_run2.is_quarantined);
         assert_eq!(test_case_run2.id, "",);
+    }
+
+    #[rstest]
+    #[case::github(GitHub)]
+    #[case::gitlab(GitLab)]
+    fn test_into_test_case_runs_codeowners_of_shared_files(#[case] source: OwnersSource) {
+        let mut junit_parser = JunitParser::new();
+        let file_contents = r#"
+        <xml version="1.0" encoding="UTF-8"?>
+        <testsuites>
+            <testsuite name="testsuite" timestamp="2023-10-01T12:00:00Z" time="0.004">
+                <testcase file="src/billing/invoice_test.py" name="test_one" time="0.001"/>
+                <testcase file="src/search/query_test.py" name="test_two" time="0.001"/>
+                <testcase file="src/billing/invoice_test.py" name="test_three" time="0.001"/>
+                <testcase name="test_without_file" time="0.001"/>
+            </testsuite>
+        </testsuites>
+        "#;
+        assert!(
+            junit_parser
+                .parse(BufReader::new(file_contents.as_bytes()))
+                .is_ok()
+        );
+        let codeowners = CodeOwners::parse(
+            b"/src/billing/ @billing\n/src/search/ @search\n".to_vec(),
+            &source,
+        );
+        let repo = RepoUrlParts {
+            host: "repo-host".into(),
+            owner: "repo-owner".into(),
+            name: "repo-name".into(),
+        };
+
+        let test_case_runs = junit_parser.into_test_case_runs(IntoTestCaseRunsOptions {
+            org_slug: "org-url-slug",
+            repo: &repo,
+            codeowners: Some(&codeowners),
+            quarantined_test_ids: &[],
+            variant: "",
+            test_runner_config: None,
+        });
+
+        let owners: Vec<Vec<&str>> = test_case_runs
+            .iter()
+            .map(|run| run.codeowners.iter().map(|o| o.name.as_str()).collect())
+            .collect();
+        assert_eq!(
+            owners,
+            vec![vec!["@billing"], vec!["@search"], vec!["@billing"], vec![]]
+        );
     }
 
     #[test]
