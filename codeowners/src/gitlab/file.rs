@@ -1,4 +1,7 @@
-use std::{io::BufRead, path::PathBuf};
+use std::{
+    io::BufRead,
+    path::{is_separator, PathBuf},
+};
 
 use fancy_regex::Regex;
 use indexmap::IndexMap;
@@ -229,6 +232,11 @@ impl File {
     }
 
     fn path_matches<T: AsRef<str>, U: AsRef<str>>(pattern: T, path: U) -> bool {
+        // Compiling a glob dominates a lookup, and a large file's patterns would take tens of MB to
+        // keep compiled, so reject on the literal prefix before compiling
+        if !File::literal_prefix_matches(pattern.as_ref(), path.as_ref()) {
+            return false;
+        }
         glob::Pattern::new(pattern.as_ref())
             .ok()
             .map(|p| {
@@ -242,6 +250,19 @@ impl File {
                 )
             })
             .unwrap_or_default()
+    }
+
+    fn literal_prefix_matches(pattern: &str, path: &str) -> bool {
+        let mut path_chars = path.chars();
+        pattern
+            .chars()
+            .take_while(|c| !matches!(c, '*' | '?' | '['))
+            .all(|expected| {
+                path_chars.next().is_some_and(|actual| {
+                    // glob treats `/` and `\\` as equal on Windows
+                    expected == actual || (is_separator(expected) && is_separator(actual))
+                })
+            })
     }
 
     fn add_error(&mut self, message: ErrorType, line_number: usize) {

@@ -86,17 +86,23 @@ impl CodeOwners {
         codeowners_path_cli_option: &Option<U>,
         owners_source: Option<OwnersSource>,
     ) -> Option<Self> {
-        let cli_option_location = codeowners_path_cli_option
-            .as_slice()
-            .iter()
-            .map(|path_str| -> &Path { path_str.as_ref() });
-        let default_locations = CODEOWNERS_LOCATIONS
-            .iter()
-            .map(|path_str| -> &Path { path_str.as_ref() });
-        let mut all_locations = cli_option_location.chain(default_locations);
-
-        let codeowners_path =
-            all_locations.find_map(|location| locate_codeowners(&repo_root, location));
+        let codeowners_path = codeowners_path_cli_option
+            .as_ref()
+            .and_then(|path| {
+                let located = locate_requested_codeowners(&repo_root, path);
+                if located.is_none() {
+                    tracing::warn!(
+                        "No CODEOWNERS file found at `{}`, checking the default locations",
+                        path.as_ref().display()
+                    );
+                }
+                located
+            })
+            .or_else(|| {
+                CODEOWNERS_LOCATIONS
+                    .iter()
+                    .find_map(|location| locate_codeowners(&repo_root, location))
+            });
 
         codeowners_path.map(|path| {
             let owners_result: anyhow::Result<Owners> = File::open(&path)
@@ -323,6 +329,20 @@ pub async fn associate_codeowners_multithreaded<T: AsRef<Path> + Send + Sync + '
 
 const CODEOWNERS: &str = "CODEOWNERS";
 
+/// Resolves a user-supplied path, which names a CODEOWNERS file or the directory that holds one.
+pub fn locate_requested_codeowners<T, U>(repo_root: T, requested: U) -> Option<PathBuf>
+where
+    T: AsRef<Path>,
+    U: AsRef<Path>,
+{
+    let file = repo_root.as_ref().join(&requested);
+    if file.is_file() {
+        Some(file)
+    } else {
+        locate_codeowners(repo_root, requested)
+    }
+}
+
 fn locate_codeowners<T, U>(repo_root: T, location: U) -> Option<PathBuf>
 where
     T: AsRef<Path>,
@@ -483,6 +503,32 @@ mod tests {
         let parsed_default = CodeOwners::find_file(&temp_dir, &Some(Path::new(".")), None).unwrap();
         let default_owners = flatten_code_owners(&parsed_default, &"README.md".to_string());
         assert_eq!(default_owners, vec!["@gitlab-owner".to_string()]);
+
+        fs::remove_dir_all(temp_dir).ok();
+    }
+
+    #[test]
+    fn test_find_file_with_requested_path() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("codeowners-path-test-{}", std::process::id()));
+        fs::create_dir_all(temp_dir.join(".github")).unwrap();
+        fs::create_dir_all(temp_dir.join("custom")).unwrap();
+        fs::write(temp_dir.join(".github/CODEOWNERS"), "* @default").unwrap();
+        fs::write(temp_dir.join("custom/CODEOWNERS"), "* @directory").unwrap();
+        fs::write(temp_dir.join("custom/owners.txt"), "* @file").unwrap();
+
+        let owners_for = |requested: &Path| {
+            let codeowners = CodeOwners::find_file(&temp_dir, &Some(requested), None).unwrap();
+            flatten_code_owners(&codeowners, &"foo.rs".to_string())
+        };
+
+        assert_eq!(owners_for(Path::new("custom")), vec!["@directory"]);
+        assert_eq!(owners_for(Path::new("custom/owners.txt")), vec!["@file"]);
+        assert_eq!(
+            owners_for(&temp_dir.join("custom/owners.txt")),
+            vec!["@file"]
+        );
+        assert_eq!(owners_for(Path::new("missing")), vec!["@default"]);
 
         fs::remove_dir_all(temp_dir).ok();
     }
