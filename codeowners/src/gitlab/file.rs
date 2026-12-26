@@ -1,24 +1,33 @@
-use std::{
-    io::BufRead,
-    path::{is_separator, PathBuf},
-};
+use std::{collections::HashMap, io::BufRead, path::PathBuf, sync::OnceLock};
 
 use fancy_regex::Regex;
 use indexmap::IndexMap;
 use lazy_static::lazy_static;
 
-use super::{Entry, Error, Section, SectionParser};
+use super::{rule_matcher::RuleMatcher, Entry, Error, Section, SectionParser};
 use crate::gitlab::{ErrorType, ReferenceExtractor};
 
 pub type ParsedData = IndexMap<String, IndexMap<String, Entry>>;
 
 /// Reference: https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/lib/gitlab/code_owners/file.rb
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default)]
 pub struct File {
     path: PathBuf,
     errors: Vec<Error>,
     parsed_data: ParsedData,
+    // Built from `parsed_data` by the first lookup, one per section
+    rule_matchers: OnceLock<Vec<RuleMatcher>>,
 }
+
+impl PartialEq for File {
+    fn eq(&self, other: &Self) -> bool {
+        self.path == other.path
+            && self.errors == other.errors
+            && self.parsed_data == other.parsed_data
+    }
+}
+
+impl Eq for File {}
 
 impl File {
     pub fn new<B: BufRead>(buf_read: B, path: Option<PathBuf>) -> Self {
@@ -81,17 +90,18 @@ impl File {
         } else {
             format!("/{path}")
         };
+        let rule_matchers = self.rule_matchers.get_or_init(|| {
+            self.parsed_data
+                .values()
+                .map(|section_entries| RuleMatcher::new(section_entries.keys()))
+                .collect()
+        });
         self.parsed_data
-            .iter()
-            .filter_map(|(_, section_entries)| {
-                section_entries
-                    .iter()
-                    .rev()
-                    .find(|(pattern, entry)| {
-                        File::literal_prefix_matches(pattern, &path) && entry.matches_path(&path)
-                    })
-                    .map(|(_, entry)| entry)
-                    .cloned()
+            .values()
+            .zip(rule_matchers)
+            .filter_map(|(section_entries, rule_matcher)| {
+                let (_, entry) = section_entries.get_index(rule_matcher.last_match(&path)?)?;
+                Some(entry.clone())
             })
             .collect()
     }
@@ -109,6 +119,8 @@ impl File {
         let mut parsed_sectional_data = ParsedData::new();
         parsed_sectional_data.insert(current_section.name.clone(), Default::default());
 
+        // Large files repeat the same few owners, and extracting references is slow
+        let mut has_references = HashMap::new();
         for (i, possible_line) in blob.lines().enumerate() {
             let line_number = i;
             if let Ok(line) = possible_line {
@@ -141,6 +153,7 @@ impl File {
                     &mut parsed_sectional_data,
                     &current_section,
                     line_number,
+                    &mut has_references,
                 );
             }
         }
@@ -154,6 +167,7 @@ impl File {
         parsed: &mut ParsedData,
         section: &Section,
         line_number: usize,
+        has_references: &mut HashMap<String, bool>,
     ) {
         lazy_static! {
             static ref LINE_PARTITION: Regex = Regex::new(r"(?<!\\)\s+").unwrap();
@@ -176,9 +190,13 @@ impl File {
         let normalized_pattern = File::normalize_pattern(pattern.clone());
 
         if !entry_owners.is_empty()
-            && ReferenceExtractor::new(entry_owners.clone())
-                .references()
-                .is_empty()
+            && !*has_references
+                .entry(entry_owners.clone())
+                .or_insert_with_key(|owners| {
+                    !ReferenceExtractor::new(owners.clone())
+                        .references()
+                        .is_empty()
+                })
         {
             self.add_error(ErrorType::InvalidEntryOwnerFormat, line_number);
         }
@@ -193,19 +211,16 @@ impl File {
             self.add_error(ErrorType::MissingEntryOwner, line_number);
         }
 
-        let entry = Entry::new(
-            pattern,
-            owners,
-            Some(section.name.clone()),
-            Some(section.optional),
-            Some(section.approvals),
-        )
-        .with_path_glob(&normalized_pattern);
-
-        parsed
-            .entry(section.name.clone())
-            .or_default()
-            .insert(normalized_pattern, entry);
+        parsed.entry(section.name.clone()).or_default().insert(
+            normalized_pattern,
+            Entry::new(
+                pattern,
+                owners,
+                Some(section.name.clone()),
+                Some(section.optional),
+                Some(section.approvals),
+            ),
+        );
     }
 
     fn skip<T: AsRef<str>>(line: T) -> bool {
@@ -234,20 +249,6 @@ impl File {
         }
 
         pattern
-    }
-
-    /// A cheap test that rejects most anchored patterns before the slower glob match.
-    fn literal_prefix_matches(pattern: &str, path: &str) -> bool {
-        let mut path_chars = path.chars();
-        pattern
-            .chars()
-            .take_while(|c| !matches!(c, '*' | '?' | '['))
-            .all(|expected| {
-                path_chars.next().is_some_and(|actual| {
-                    // glob treats `/` and `\\` as equal on Windows
-                    expected == actual || (is_separator(expected) && is_separator(actual))
-                })
-            })
     }
 
     fn add_error(&mut self, message: ErrorType, line_number: usize) {

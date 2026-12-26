@@ -6,7 +6,6 @@ use std::{
 };
 
 use anyhow::Result;
-use glob::{MatchOptions, Pattern};
 
 use super::{ReferenceExtractor, Section};
 
@@ -29,7 +28,6 @@ pub struct Entry {
     // owners.
     pub(crate) extractor: Arc<ReferenceExtractor>,
     names: Option<BTreeSet<String>>,
-    path_glob: Option<Arc<Pattern>>,
 }
 
 impl Entry {
@@ -51,24 +49,6 @@ impl Entry {
             extractor: Arc::new(ReferenceExtractor::new(owner_line)),
             ..Default::default()
         }
-    }
-
-    pub(super) fn with_path_glob(mut self, normalized_pattern: &str) -> Self {
-        self.path_glob = Pattern::new(normalized_pattern).ok().map(Arc::new);
-        self
-    }
-
-    pub(super) fn matches_path(&self, path: &str) -> bool {
-        self.path_glob.as_ref().is_some_and(|glob| {
-            glob.matches_with(
-                path,
-                MatchOptions {
-                    case_sensitive: true,
-                    require_literal_leading_dot: false,
-                    require_literal_separator: true,
-                },
-            )
-        })
     }
 
     // NOTE: Allow reference implementation methods for double-checking
