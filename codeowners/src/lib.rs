@@ -1,6 +1,7 @@
 mod codeowners;
 mod github;
 mod gitlab;
+mod pattern_index;
 mod traits;
 
 pub use codeowners::{

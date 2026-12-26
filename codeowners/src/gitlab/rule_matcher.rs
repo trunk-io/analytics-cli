@@ -1,17 +1,13 @@
-use std::{collections::HashMap, path::is_separator, sync::OnceLock};
+use std::sync::OnceLock;
 
 use glob::{MatchOptions, Pattern};
 
-const WILDCARDS: [char; 3] = ['*', '?', '['];
+use crate::pattern_index::{Case, PatternIndex};
 
-/// Finds the last of a section's patterns that matches a path.
-///
-/// Every pattern is filed under text that a matching path must contain, so a lookup compiles and
-/// runs only the globs filed under the path's own directories and file name.
+/// Finds the last of a section's patterns that matches a path, compiling only the globs it tests.
 #[derive(Debug, Clone)]
 pub struct RuleMatcher {
-    by_location: HashMap<String, Vec<usize>>,
-    by_file_name: HashMap<String, Vec<usize>>,
+    index: PatternIndex,
     rules: Vec<Rule>,
 }
 
@@ -21,56 +17,29 @@ struct Rule {
     glob: OnceLock<Option<Pattern>>,
 }
 
-enum Key<'a> {
-    /// The whole pattern when it has no wildcard, else the directory before its first wildcard
-    Location(&'a str),
-    FileName(&'a str),
-}
-
 impl RuleMatcher {
     pub fn new<'a>(patterns: impl Iterator<Item = &'a String>) -> Self {
-        let mut matcher = Self {
-            by_location: HashMap::new(),
-            by_file_name: HashMap::new(),
-            rules: Vec::new(),
-        };
-        for (index, pattern) in patterns.enumerate() {
-            let normalized = normalize_separators(pattern);
-            let (rules_by_key, key) = match Key::of(&normalized) {
-                Key::Location(key) => (&mut matcher.by_location, key),
-                Key::FileName(key) => (&mut matcher.by_file_name, key),
-            };
-            rules_by_key
-                .entry(String::from(key))
-                .or_default()
-                .push(index);
-            matcher.rules.push(Rule {
+        let rules: Vec<Rule> = patterns
+            .map(|pattern| Rule {
                 pattern: pattern.clone(),
                 glob: OnceLock::new(),
-            });
+            })
+            .collect();
+        Self {
+            index: PatternIndex::new(
+                rules.iter().map(|rule| rule.pattern.as_str()),
+                Case::Sensitive,
+            ),
+            rules,
         }
-        matcher
     }
 
     pub fn last_match(&self, path: &str) -> Option<usize> {
-        let normalized = normalize_separators(path);
-        let directories = normalized
-            .match_indices('/')
-            .map(|(index, _)| &normalized[..=index]);
-        let file = (!normalized.ends_with('/')).then_some(normalized.as_str());
-        let file_name = normalized.rsplit('/').next().unwrap_or_default();
-
-        let mut candidates: Vec<usize> = directories
-            .chain(file)
-            .filter_map(|location| self.by_location.get(location))
-            .chain(self.by_file_name.get(file_name))
-            .flatten()
-            .copied()
-            .collect();
-        candidates.sort_unstable_by(|a, b| b.cmp(a));
-        candidates
+        self.index
+            .candidates([path])
             .into_iter()
-            .find(|index| self.rules[*index].matches(path))
+            .rev()
+            .find(|position| self.rules[*position].matches(path))
     }
 }
 
@@ -90,31 +59,6 @@ impl Rule {
                 )
             })
     }
-}
-
-impl<'a> Key<'a> {
-    fn of(pattern: &'a str) -> Self {
-        let Some(wildcard) = pattern.find(WILDCARDS) else {
-            return Key::Location(pattern);
-        };
-        let directory = &pattern[..pattern[..wildcard].rfind('/').map_or(0, |slash| slash + 1)];
-        let file_name = pattern.rsplit('/').next().unwrap_or_default();
-        // A `/` inside `[...]` does not separate path components
-        let ends_in_file_name =
-            !file_name.is_empty() && !file_name.contains(WILDCARDS) && !pattern.contains('[');
-        if directory == "/" && ends_in_file_name {
-            Key::FileName(file_name)
-        } else {
-            Key::Location(directory)
-        }
-    }
-}
-
-/// `glob` treats every separator of the platform as equal.
-fn normalize_separators(text: &str) -> String {
-    text.chars()
-        .map(|c| if is_separator(c) { '/' } else { c })
-        .collect()
 }
 
 #[cfg(test)]
@@ -171,6 +115,7 @@ mod tests {
             "/packs/b/spec.rb",
             "/**/spec.rb",
             "/**/other.rb",
+            "/**/docs/**/*",
         ]
         .map(String::from);
         let matcher = RuleMatcher::new(patterns.iter());
@@ -183,6 +128,6 @@ mod tests {
             .iter()
             .map(|rule| rule.glob.get().is_some())
             .collect();
-        assert_eq!(compiled, [true, false, false, true, false]);
+        assert_eq!(compiled, [true, false, false, true, false, false]);
     }
 }

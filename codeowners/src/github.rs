@@ -15,7 +15,10 @@ use pyo3::prelude::*;
 use pyo3_stub_gen::derive::{gen_stub_pyclass, gen_stub_pymethods};
 use regex::Regex;
 
-use crate::{FromPath, FromReader, OwnersOfPath};
+use crate::{
+    pattern_index::{Case, PatternIndex},
+    FromPath, FromReader, OwnersOfPath,
+};
 
 /// Various types of owners
 ///
@@ -76,6 +79,18 @@ impl FromStr for GitHubOwner {
 #[derive(Debug, PartialEq, Clone, Eq)]
 pub struct GitHubOwners {
     paths: Vec<(PatternWithFallback, Vec<GitHubOwner>)>,
+    index: PatternIndex,
+}
+
+impl GitHubOwners {
+    fn new(paths: Vec<(PatternWithFallback, Vec<GitHubOwner>)>) -> Self {
+        // a fallback matches only paths inside a directory that its base matches
+        let index = PatternIndex::new(
+            paths.iter().map(|(pattern, _)| pattern.base.as_str()),
+            Case::AsciiInsensitive,
+        );
+        Self { paths, index }
+    }
 }
 
 impl OwnersOfPath for GitHubOwners {
@@ -85,55 +100,62 @@ impl OwnersOfPath for GitHubOwners {
     where
         P: AsRef<Path>,
     {
-        let path_str = path.as_ref().to_string_lossy();
-        let dir_path = path_str.strip_suffix('/');
-        self.paths
-            .iter()
-            .filter_map(|mapping| {
-                let (pattern, owners) = mapping;
-                let opts = glob::MatchOptions {
-                    case_sensitive: false,
-                    require_literal_separator: pattern.contains('/'),
-                    require_literal_leading_dot: false,
-                };
-                // a wildcard must not match a directory path's trailing slash
-                let path_opts = glob::MatchOptions {
-                    require_literal_separator: opts.require_literal_separator || dir_path.is_some(),
-                    ..opts
-                };
-                if pattern.matches_path_with(path.as_ref(), path_opts) {
-                    Some(owners)
-                } else {
-                    // NOTE: if the path is relative, we need to strip the leading dot
-                    // to match the pattern. We are doing this as a workaround for
-                    // cases where the provided path is relative, like `./foo/bar/baz.rs`
-                    if let Ok(simplified_path) = path.as_ref().strip_prefix("./") {
-                        if pattern.matches_path_with(simplified_path, path_opts) {
-                            return Some(owners);
-                        }
-                    }
-                    if pattern.is_direct_children() {
-                        return None;
-                    }
-                    // case of implied owned children
-                    // foo/bar @owner should indicate that foo/bar/baz.rs is
-                    // owned by @owner, and that the directory foo/bar/ is too
-                    let mut dir = match dir_path {
-                        Some(trimmed) => Some(Path::new(trimmed)),
-                        None => path.as_ref().parent(),
-                    };
-                    while let Some(d) = dir {
-                        if pattern.matches_path_with(d, opts) {
-                            return Some(owners);
-                        }
-                        dir = d.parent();
-                    }
-                    None
-                }
-            })
-            .next()
-            .cloned()
+        let path = path.as_ref();
+        let path_str = path.to_string_lossy();
+        let relative_path = without_leading_dot(path).map(Path::to_string_lossy);
+
+        self.index
+            .candidates(
+                [Some(&path_str), relative_path.as_ref()]
+                    .into_iter()
+                    .flatten()
+                    .map(AsRef::as_ref),
+            )
+            .into_iter()
+            .map(|position| &self.paths[position])
+            .find(|(pattern, _)| owns_path(pattern, path, &path_str))
+            .map(|(_, owners)| owners.clone())
     }
+}
+
+fn owns_path(pattern: &PatternWithFallback, path: &Path, path_str: &str) -> bool {
+    let opts = MatchOptions {
+        case_sensitive: false,
+        require_literal_separator: pattern.contains('/'),
+        require_literal_leading_dot: false,
+    };
+    // a wildcard must not match a directory path's trailing slash
+    let path_opts = MatchOptions {
+        require_literal_separator: opts.require_literal_separator || path_str.ends_with('/'),
+        ..opts
+    };
+    if pattern.matches_path_with(path, path_opts)
+        || without_leading_dot(path).is_some_and(|path| pattern.matches_path_with(path, path_opts))
+    {
+        return true;
+    }
+    // case of implied owned children
+    // foo/bar @owner should indicate that foo/bar/baz.rs is
+    // owned by @owner, and that the directory foo/bar/ is too
+    !pattern.is_direct_children()
+        && owning_directories(path, path_str)
+            .any(|directory| pattern.matches_path_with(directory, opts))
+}
+
+// NOTE: if the path is relative, we need to strip the leading dot
+// to match the pattern. We are doing this as a workaround for
+// cases where the provided path is relative, like `./foo/bar/baz.rs`
+fn without_leading_dot(path: &Path) -> Option<&Path> {
+    path.strip_prefix("./").ok()
+}
+
+/// The directories that hold `path`, starting with `path` itself when it names a directory.
+fn owning_directories<'a>(path: &'a Path, path_str: &'a str) -> impl Iterator<Item = &'a Path> {
+    let innermost = match path_str.strip_suffix('/') {
+        Some(directory) => Some(Path::new(directory)),
+        None => path.parent(),
+    };
+    std::iter::successors(innermost, |directory| directory.parent())
 }
 
 impl FromPath for GitHubOwners {
@@ -177,7 +199,7 @@ impl FromReader for GitHubOwners {
             })?;
         // last match takes precedence
         paths.reverse();
-        Ok(GitHubOwners { paths })
+        Ok(GitHubOwners::new(paths))
     }
 }
 
@@ -278,6 +300,8 @@ fn pattern(path: &str) -> anyhow::Result<PatternWithFallback> {
 
 #[cfg(test)]
 mod tests {
+    use rand::{rngs::StdRng, seq::SliceRandom, Rng, SeedableRng};
+
     use super::*;
     const EXAMPLE: &[u8] = include_bytes!("../test_fixtures/github/codeowners_example");
 
@@ -572,76 +596,74 @@ mod tests {
         let owners = GitHubOwners::from_reader(EXAMPLE).unwrap();
         assert_eq!(
             owners,
-            GitHubOwners {
-                paths: vec![
-                    (
-                        PatternWithFallback {
-                            base: Pattern::new("**/another").unwrap(),
-                            fallback: Some(Pattern::new("**/another/**").unwrap()),
-                        },
-                        vec![GitHubOwner::Username("@bctocat".into())]
-                    ),
-                    (
-                        PatternWithFallback {
-                            base: Pattern::new("**/etc/**").unwrap(),
-                            fallback: None,
-                        },
-                        vec![GitHubOwner::Username("@actocat".into())]
-                    ),
-                    (
-                        PatternWithFallback {
-                            base: Pattern::new("docs/**").unwrap(),
-                            fallback: None,
-                        },
-                        vec![GitHubOwner::Username("@doctocat".into())]
-                    ),
-                    (
-                        PatternWithFallback {
-                            base: Pattern::new("**/apps/**").unwrap(),
-                            fallback: None,
-                        },
-                        vec![GitHubOwner::Username("@octocat".into())]
-                    ),
-                    (
-                        PatternWithFallback {
-                            base: Pattern::new("**/docs/*").unwrap(),
-                            fallback: None,
-                        },
-                        vec![GitHubOwner::Email("docs@example.com".into())]
-                    ),
-                    (
-                        PatternWithFallback {
-                            base: Pattern::new("build/logs/**").unwrap(),
-                            fallback: None,
-                        },
-                        vec![GitHubOwner::Username("@doctocat".into())]
-                    ),
-                    (
-                        PatternWithFallback {
-                            base: Pattern::new("*.go").unwrap(),
-                            fallback: None,
-                        },
-                        vec![GitHubOwner::Email("docs@example.com".into())]
-                    ),
-                    (
-                        PatternWithFallback {
-                            base: Pattern::new("*.js").unwrap(),
-                            fallback: None,
-                        },
-                        vec![GitHubOwner::Username("@js-owner".into())]
-                    ),
-                    (
-                        PatternWithFallback {
-                            base: Pattern::new("*").unwrap(),
-                            fallback: None,
-                        },
-                        vec![
-                            GitHubOwner::Username("@global-owner1".into()),
-                            GitHubOwner::Username("@global-owner2".into()),
-                        ]
-                    ),
-                ],
-            }
+            GitHubOwners::new(vec![
+                (
+                    PatternWithFallback {
+                        base: Pattern::new("**/another").unwrap(),
+                        fallback: Some(Pattern::new("**/another/**").unwrap()),
+                    },
+                    vec![GitHubOwner::Username("@bctocat".into())]
+                ),
+                (
+                    PatternWithFallback {
+                        base: Pattern::new("**/etc/**").unwrap(),
+                        fallback: None,
+                    },
+                    vec![GitHubOwner::Username("@actocat".into())]
+                ),
+                (
+                    PatternWithFallback {
+                        base: Pattern::new("docs/**").unwrap(),
+                        fallback: None,
+                    },
+                    vec![GitHubOwner::Username("@doctocat".into())]
+                ),
+                (
+                    PatternWithFallback {
+                        base: Pattern::new("**/apps/**").unwrap(),
+                        fallback: None,
+                    },
+                    vec![GitHubOwner::Username("@octocat".into())]
+                ),
+                (
+                    PatternWithFallback {
+                        base: Pattern::new("**/docs/*").unwrap(),
+                        fallback: None,
+                    },
+                    vec![GitHubOwner::Email("docs@example.com".into())]
+                ),
+                (
+                    PatternWithFallback {
+                        base: Pattern::new("build/logs/**").unwrap(),
+                        fallback: None,
+                    },
+                    vec![GitHubOwner::Username("@doctocat".into())]
+                ),
+                (
+                    PatternWithFallback {
+                        base: Pattern::new("*.go").unwrap(),
+                        fallback: None,
+                    },
+                    vec![GitHubOwner::Email("docs@example.com".into())]
+                ),
+                (
+                    PatternWithFallback {
+                        base: Pattern::new("*.js").unwrap(),
+                        fallback: None,
+                    },
+                    vec![GitHubOwner::Username("@js-owner".into())]
+                ),
+                (
+                    PatternWithFallback {
+                        base: Pattern::new("*").unwrap(),
+                        fallback: None,
+                    },
+                    vec![
+                        GitHubOwner::Username("@global-owner1".into()),
+                        GitHubOwner::Username("@global-owner2".into()),
+                    ]
+                ),
+            ])
         )
     }
 
@@ -947,5 +969,45 @@ mod tests {
 
         // Should contain the specific owner
         assert!(owner_strings.contains(&"@specific-owner".to_string()));
+    }
+
+    #[test]
+    fn finds_the_same_owners_as_matching_every_pattern() {
+        const PATTERN_PIECES: &[&str] = &[
+            "a", "B", "ab", "/", "/", "*", "**", "/**/", "/*", "?", "[ab]", "[a/b]", "]", "{", ".",
+            "\\", "é", "É",
+        ];
+        const PATH_PIECES: &[&str] = &[
+            "a", "b", "A", "ab", "/", "/", "./", ".", "]", "{", "\\", "é",
+        ];
+        let mut rng = StdRng::seed_from_u64(0);
+        let mut random_text = |pieces: &[&str], max: usize| -> String {
+            (0..rng.gen_range(1..=max))
+                .filter_map(|_| pieces.choose(&mut rng).copied())
+                .collect()
+        };
+        let mut matched = 0;
+
+        for _ in 0..20_000 {
+            let file: String = (0..6)
+                .map(|i| format!("{} @owner{i}\n", random_text(PATTERN_PIECES, 5)))
+                .collect();
+            let Ok(owners) = GitHubOwners::from_reader(file.as_bytes()) else {
+                continue;
+            };
+
+            for _ in 0..10 {
+                let path = random_text(PATH_PIECES, 7);
+                let expected = owners
+                    .paths
+                    .iter()
+                    .find(|(pattern, _)| owns_path(pattern, Path::new(&path), &path))
+                    .map(|(_, owners)| owners.clone());
+                matched += usize::from(expected.is_some());
+                assert_eq!(owners.of(&path), expected, "{path:?} against {file}");
+            }
+        }
+
+        assert!(matched > 1_000, "only {} paths matched a rule", matched);
     }
 }
