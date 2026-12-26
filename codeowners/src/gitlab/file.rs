@@ -87,7 +87,9 @@ impl File {
                 section_entries
                     .iter()
                     .rev()
-                    .find(|(pattern, ..)| File::path_matches(pattern, &path))
+                    .find(|(pattern, entry)| {
+                        File::literal_prefix_matches(pattern, &path) && entry.matches_path(&path)
+                    })
                     .map(|(_, entry)| entry)
                     .cloned()
             })
@@ -191,16 +193,19 @@ impl File {
             self.add_error(ErrorType::MissingEntryOwner, line_number);
         }
 
-        parsed.entry(section.name.clone()).or_default().insert(
-            normalized_pattern,
-            Entry::new(
-                pattern,
-                owners,
-                Some(section.name.clone()),
-                Some(section.optional),
-                Some(section.approvals),
-            ),
-        );
+        let entry = Entry::new(
+            pattern,
+            owners,
+            Some(section.name.clone()),
+            Some(section.optional),
+            Some(section.approvals),
+        )
+        .with_path_glob(&normalized_pattern);
+
+        parsed
+            .entry(section.name.clone())
+            .or_default()
+            .insert(normalized_pattern, entry);
     }
 
     fn skip<T: AsRef<str>>(line: T) -> bool {
@@ -231,27 +236,7 @@ impl File {
         pattern
     }
 
-    fn path_matches<T: AsRef<str>, U: AsRef<str>>(pattern: T, path: U) -> bool {
-        // Compiling a glob dominates a lookup, and a large file's patterns would take tens of MB to
-        // keep compiled, so reject on the literal prefix before compiling
-        if !File::literal_prefix_matches(pattern.as_ref(), path.as_ref()) {
-            return false;
-        }
-        glob::Pattern::new(pattern.as_ref())
-            .ok()
-            .map(|p| {
-                p.matches_with(
-                    path.as_ref(),
-                    glob::MatchOptions {
-                        case_sensitive: true,
-                        require_literal_leading_dot: false,
-                        require_literal_separator: true,
-                    },
-                )
-            })
-            .unwrap_or_default()
-    }
-
+    /// A cheap test that rejects most anchored patterns before the slower glob match.
     fn literal_prefix_matches(pattern: &str, path: &str) -> bool {
         let mut path_chars = path.chars();
         pattern
