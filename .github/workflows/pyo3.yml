@@ -93,7 +93,9 @@ jobs:
         uses: PyO3/maturin-action@v1
         with:
           target: ${{ matrix.platform.target }}
-          args: --release --out dist --find-interpreter --manifest-path ./context-py/Cargo.toml
+          # One interpreter is enough, because the wheel is abi3. --find-interpreter fails on
+          # aarch64: the cross image also holds aarch64 Pythons, which the runner cannot execute.
+          args: --release --out dist --interpreter python3.12 --manifest-path ./context-py/Cargo.toml
           manylinux: auto
           # manylinux_2_28 provides glibc 2.28 which is compatible with ubuntu-latest
           container: "2_28"
