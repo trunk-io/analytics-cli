@@ -14,34 +14,34 @@ pub enum Case {
 /// Narrows a path to the few glob patterns that could match it.
 ///
 /// Every pattern is filed under text that a matching path must contain: its leading directory, or
-/// one of its file or directory names. The candidates still have to be matched, but no other
+/// some of its file and directory names. The candidates still have to be matched, but no other
 /// pattern can match.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PatternIndex {
     by_location: HashMap<String, Vec<usize>>,
-    by_component: HashMap<String, Vec<usize>>,
+    by_names: HashMap<String, Vec<usize>>,
     case: Case,
 }
 
 enum Key<'a> {
     /// The whole pattern when it has no wildcard, else the directory before its first wildcard
     Location(&'a str),
-    /// The last file or directory name without a wildcard, for a pattern that can match anywhere
-    Component(&'a str),
+    /// The longest run of names without a wildcard, for a pattern that can match anywhere
+    Names(&'a str),
 }
 
 impl PatternIndex {
     pub fn new<'a>(patterns: impl IntoIterator<Item = &'a str>, case: Case) -> Self {
         let mut index = Self {
             by_location: HashMap::new(),
-            by_component: HashMap::new(),
+            by_names: HashMap::new(),
             case,
         };
         for (position, pattern) in patterns.into_iter().enumerate() {
             let normalized = index.normalize(pattern);
             let (positions_by_key, key) = match Key::of(&normalized) {
                 Key::Location(key) => (&mut index.by_location, key),
-                Key::Component(key) => (&mut index.by_component, key),
+                Key::Names(key) => (&mut index.by_names, key),
             };
             positions_by_key
                 .entry(String::from(key))
@@ -56,22 +56,22 @@ impl PatternIndex {
     pub fn candidates<'a>(&self, paths: impl IntoIterator<Item = &'a str>) -> Vec<usize> {
         let paths: Vec<String> = paths.into_iter().map(|path| self.normalize(path)).collect();
         let mut locations = BTreeSet::from([""]);
-        let mut components = BTreeSet::new();
+        let mut names = BTreeSet::new();
         for path in &paths {
             locations.insert(path);
             for (slash, _) in path.match_indices('/') {
                 locations.extend([&path[..slash], &path[..=slash]]);
             }
-            components.extend(path.split('/'));
+            names.extend(runs(path));
         }
 
         let mut candidates: Vec<usize> = locations
             .into_iter()
             .filter_map(|location| self.by_location.get(location))
             .chain(
-                components
+                names
                     .into_iter()
-                    .filter_map(|component| self.by_component.get(component)),
+                    .filter_map(|names| self.by_names.get(names)),
             )
             .flatten()
             .copied()
@@ -99,12 +99,39 @@ impl<'a> Key<'a> {
         };
         let directory = &pattern[..pattern[..wildcard].rfind('/').map_or(0, |slash| slash + 1)];
         if !matches!(directory, "" | "/") || pattern.contains('[') {
-            // A `/` inside `[...]` does not separate path components
+            // A `/` inside `[...]` does not separate names
             return Key::Location(directory);
         }
-        pattern
-            .rsplit('/')
-            .find(|component| !component.is_empty() && !component.contains(WILDCARDS))
-            .map_or(Key::Location(directory), Key::Component)
+        longest_literal_run(pattern).map_or(Key::Location(directory), Key::Names)
     }
+}
+
+/// The most consecutive names without a wildcard, such as `b/c` in `**/a/*/b/c/**`. Of two equally
+/// long runs the last wins, since names get more specific towards the end of a path.
+fn longest_literal_run(pattern: &str) -> Option<&str> {
+    let mut next_start = 0;
+    let names: Vec<(usize, &str)> = pattern
+        .split('/')
+        .map(|name| {
+            let start = next_start;
+            next_start += name.len() + 1;
+            (start, name)
+        })
+        .collect();
+    let run = names
+        .split(|(_, name)| name.is_empty() || name.contains(WILDCARDS))
+        .max_by_key(|run| run.len())?;
+    let ((start, _), (last_start, last_name)) = (run.first()?, run.last()?);
+    Some(&pattern[*start..last_start + last_name.len()])
+}
+
+/// Every run of consecutive names in `path`: `a`, `a/b` and `b` for `a/b`.
+fn runs(path: &str) -> impl Iterator<Item = &str> {
+    let starts = std::iter::once(0).chain(path.match_indices('/').map(|(slash, _)| slash + 1));
+    starts.flat_map(|start| {
+        let rest = &path[start..];
+        rest.match_indices('/')
+            .map(|(slash, _)| &rest[..slash])
+            .chain([rest])
+    })
 }

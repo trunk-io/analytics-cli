@@ -116,18 +116,24 @@ mod tests {
             "/**/spec.rb",
             "/**/other.rb",
             "/**/docs/**/*",
+            "/**/packs/a/spec/**/*",
+            "/**/packs/c/spec/**/*",
         ]
         .map(String::from);
         let matcher = RuleMatcher::new(patterns.iter());
 
         assert_eq!(matcher.last_match("/packs/a/x/none.rb"), Some(0));
         assert_eq!(matcher.last_match("/packs/c/spec.rb"), Some(3));
+        assert_eq!(matcher.last_match("/x/packs/c/spec/y.rb"), Some(7));
 
         let compiled: Vec<bool> = matcher
             .rules
             .iter()
             .map(|rule| rule.glob.get().is_some())
             .collect();
-        assert_eq!(compiled, [true, false, false, true, false, false]);
+        assert_eq!(
+            compiled,
+            [true, false, false, true, false, false, false, true]
+        );
     }
 }
