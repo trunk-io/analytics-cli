@@ -7,6 +7,7 @@ use std::{
     time::{Duration, SystemTime},
 };
 
+use anyhow::Context;
 use api::{
     client::ApiClient,
     credential::{LegacyTokenRefused, TokenKind},
@@ -654,11 +655,8 @@ impl MutTestReport {
             repo: repo.clone(),
             test_collection_short_id: test_collection_short_id.clone(),
         };
-        let response = tokio::runtime::Builder::new_multi_thread()
-            .enable_all()
-            .build()
-            .unwrap()
-            .block_on(api_client.get_quarantined_test_set(&request));
+        let response = build_runtime()
+            .and_then(|runtime| runtime.block_on(api_client.get_quarantined_test_set(&request)));
         let mut resolution_mode = QuarantineResolutionMode::Unspecified;
         let mut test_case_guid_scope = None;
         let (quarantining_disabled, quarantine_lookup_failed) = match response {
@@ -850,11 +848,8 @@ impl MutTestReport {
         };
         let result = match gather_initial_test_context(upload_args.clone(), debug_props) {
             Ok(pre_test_context) => {
-                match tokio::runtime::Builder::new_multi_thread()
-                    .enable_all()
-                    .build()
-                    .unwrap()
-                    .block_on(run_upload(
+                match build_runtime().and_then(|runtime| {
+                    runtime.block_on(run_upload(
                         upload_args,
                         RunUploadOptions {
                             pre_test_context: Some(pre_test_context),
@@ -868,7 +863,8 @@ impl MutTestReport {
                             caller: UploadCaller::TestRunnerPlugin,
                             ..Default::default()
                         },
-                    )) {
+                    ))
+                }) {
                     Ok(upload_result) => {
                         // On stderr, as `write_summary_file` does: the gem's logs reach the
                         // console only at error level.
@@ -1034,6 +1030,14 @@ impl MutTestReport {
     pub fn to_string(&self) -> String {
         self.clone().into()
     }
+}
+
+/// Fails when the process has no file handles left. That must not take the user's test run down.
+fn build_runtime() -> anyhow::Result<tokio::runtime::Runtime> {
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .context("Failed to start the async runtime")
 }
 
 /// On stderr, as the CLI prints it: the gem's own logs only reach the console at error level.
