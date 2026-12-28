@@ -36,7 +36,7 @@ use trunk_analytics_cli::{
         json::{self, Report},
         text::SummaryFileText,
     },
-    upload_command::{RunUploadOptions, UploadCaller, run_upload},
+    upload_command::{CodeownersType, RunUploadOptions, UploadCaller, run_upload},
 };
 use uuid::Uuid;
 
@@ -56,6 +56,18 @@ fn requested_test_collection_short_id() -> Option<String> {
     env::var(constants::TRUNK_TEST_COLLECTION_ID_ENV)
         .ok()
         .filter(|id| !id.trim().is_empty())
+}
+
+fn requested_codeowners_type() -> Option<CodeownersType> {
+    match env::var(constants::TRUNK_CODEOWNERS_TYPE_ENV)
+        .ok()?
+        .to_lowercase()
+        .as_str()
+    {
+        "github" => Some(CodeownersType::GitHub),
+        "gitlab" => Some(CodeownersType::GitLab),
+        _ => None,
+    }
 }
 
 #[cfg(feature = "wasm")]
@@ -263,28 +275,16 @@ impl MutTestReport {
             .as_ref()
             .map(|repo| Path::new(&repo.repo_root))
             .and_then(|repo_root| {
-                let requested_path = env::var(constants::TRUNK_CODEOWNERS_PATH_ENV).ok();
-                if let Some(path) = &requested_path
-                    && !path.is_empty()
-                    && codeowners::locate_requested_codeowners(repo_root, path).is_none()
-                {
-                    // No logger is set up until publish, and it hides warnings
-                    eprintln!(
-                        "Trunk: no CODEOWNERS file found at {}={path}, checking the default locations",
-                        constants::TRUNK_CODEOWNERS_PATH_ENV
-                    );
-                }
-                CodeOwners::find_file(
+                let search = CodeOwners::find_file(
                     repo_root,
-                    &requested_path,
-                    env::var(constants::TRUNK_CODEOWNERS_TYPE_ENV)
-                        .ok()
-                        .and_then(|v| match v.to_lowercase().as_str() {
-                            "github" => Some(codeowners::OwnersSource::GitHub),
-                            "gitlab" => Some(codeowners::OwnersSource::GitLab),
-                            _ => None,
-                        }),
-                )
+                    &env::var(constants::TRUNK_CODEOWNERS_PATH_ENV).ok(),
+                    requested_codeowners_type().map(Into::into),
+                );
+                if let Some(warning) = search.warning() {
+                    // No logger is set up until publish, and it hides warnings
+                    eprintln!("Trunk: {warning}");
+                }
+                search.into_codeowners()
             });
         let quarantined_tests_disk_cache_ttl = Duration::from_secs(
             env::var(constants::TRUNK_QUARANTINED_TESTS_DISK_CACHE_TTL_SECS_ENV)
@@ -844,6 +844,7 @@ impl MutTestReport {
         upload_args.repo_head_author_name =
             env::var(constants::TRUNK_REPO_HEAD_AUTHOR_NAME_ENV).ok();
         upload_args.codeowners_path = env::var(constants::TRUNK_CODEOWNERS_PATH_ENV).ok();
+        upload_args.codeowners_type = requested_codeowners_type();
         upload_args.variant = variant;
         upload_args.use_uncloned_repo = env::var(constants::TRUNK_USE_UNCLONED_REPO_ENV)
             .ok()

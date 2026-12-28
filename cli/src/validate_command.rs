@@ -52,7 +52,8 @@ pub struct ValidateArgs {
     show_warnings: bool,
     #[arg(
         long,
-        help = "Override the path to a CODEOWNERS file. Used to validate code ownership associations."
+        env = constants::TRUNK_CODEOWNERS_PATH_ENV,
+        help = "Override the path to a CODEOWNERS file, or to the directory that holds it. Used to validate code ownership associations."
     )]
     pub codeowners_path: Option<String>,
     #[arg(
@@ -105,6 +106,7 @@ pub struct ValidateRunResult {
     pub(crate) file_sets: Vec<FileSetResult>,
     pub(crate) file_parse_issues: Vec<ParseIssues>,
     pub(crate) test_issues: Vec<TestIssues>,
+    pub(crate) missing_codeowners_path: Option<String>,
     pub(crate) codeowners_issues: Option<CodeownersIssues>,
 }
 
@@ -221,13 +223,7 @@ async fn validate(
         .ok()
         .and_then(|p| p.to_str().map(String::from))
         .unwrap_or_default();
-    let file_set_builder = FileSetBuilder::build_file_sets(
-        &current_dir,
-        &junit_paths,
-        &Option::<&str>::None,
-        None,
-        None,
-    )?;
+    let file_set_builder = FileSetBuilder::build_file_sets(&current_dir, &junit_paths, None, None)?;
     if file_set_builder.no_files_found() {
         let msg = "No test output files found to validate";
         tracing::warn!(msg);
@@ -275,14 +271,17 @@ async fn validate(
         .collect();
     let test_issues = gen_test_issues(&report_validations);
 
-    let codeowners = CodeOwners::find_file(&current_dir, &codeowners_path, codeowners_type);
-    let codeowners_issues = gen_codeowners_issues(codeowners, &report_validations);
+    let codeowners_search = CodeOwners::find_file(&current_dir, &codeowners_path, codeowners_type);
+    let missing_codeowners_path = codeowners_search.warning();
+    let codeowners_issues =
+        gen_codeowners_issues(codeowners_search.into_codeowners(), &report_validations);
 
     Ok(ValidateRunResult {
         bep_result,
         file_sets: file_set_results,
         file_parse_issues,
         test_issues,
+        missing_codeowners_path,
         codeowners_issues,
     })
 }

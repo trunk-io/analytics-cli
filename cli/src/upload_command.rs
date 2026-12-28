@@ -8,7 +8,7 @@ use api::credential::{LegacyTokenRefused, TokenKind};
 use api::urls::TestCaseGuidScope;
 use bundle::{BundleMeta, BundlerUtil, QuarantineResolutionMode, unzip_tarball};
 use clap::{ArgAction, Args};
-use codeowners::OwnersSource;
+use codeowners::{CodeOwners, OwnersSource};
 use context::bazel_bep::common::BepParseResult;
 use display::message::DisplayMessage;
 use tempfile::TempDir;
@@ -148,7 +148,7 @@ pub struct UploadArgs {
     #[arg(
         long,
         env = constants::TRUNK_CODEOWNERS_PATH_ENV,
-        help = "Override the path to a CODEOWNERS file. Used to associate test failures with code owners."
+        help = "Override the path to a CODEOWNERS file, or to the directory that holds it. Used to associate test failures with code owners."
     )]
     pub codeowners_path: Option<String>,
     #[arg(
@@ -554,11 +554,21 @@ pub async fn run_upload(
         notices.extend(bep_result.errors.iter().map(Notice::bep_parse_error));
     }
 
+    let codeowners_search = CodeOwners::find_file(
+        &meta.base_props.repo.repo_root,
+        &upload_args.codeowners_path,
+        upload_args.codeowners_type.map(Into::into),
+    );
+    notices.extend(
+        codeowners_search
+            .warning()
+            .map(Notice::codeowners_path_missing),
+    );
+
     let file_set_builder = gather_post_test_context(
         &mut meta,
         junit_path_wrappers,
-        &upload_args.codeowners_path,
-        upload_args.codeowners_type.map(Into::into),
+        codeowners_search.into_codeowners(),
         upload_args.allow_empty_test_results,
         &test_run_result,
     )?;
