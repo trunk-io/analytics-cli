@@ -573,7 +573,7 @@ pub fn render_notices(notices: &[Notice]) -> anyhow::Result<Vec<Line>> {
     for notice in notices {
         let prefix = match notice.kind {
             NoticeKind::BepParseError => "⚠️  BEP file had a parse error: ",
-            NoticeKind::CodeownersPathMissing => "⚠️  ",
+            NoticeKind::CodeownersWarning => "⚠️  ",
         };
         output.push(Line::from_iter([
             Span::new_unstyled(prefix)?,

@@ -181,21 +181,27 @@ impl FromReader for GitHubOwners {
         let mut paths = BufReader::new(read)
             .lines()
             /* trunk-ignore(clippy/lines_filter_map_ok) */
-            .filter_map(Result::ok)
-            .filter(|line| !line.is_empty() && !line.starts_with('#'))
-            .try_fold(Vec::new(), |mut paths, line| -> anyhow::Result<_> {
-                let mut elements = line.split_whitespace();
-                if let Some(path) = elements.next() {
-                    let owners = elements.fold(Vec::new(), |mut result, owner| {
-                        if let Ok(owner) = owner.parse() {
-                            result.push(owner)
-                        }
-                        result
-                    });
-                    paths.push((pattern(path)?, owners))
-                }
-                Ok(paths)
-            })?;
+            .enumerate()
+            .filter_map(|(index, line)| Some((index + 1, line.ok()?)))
+            .filter(|(_, line)| !line.is_empty() && !line.starts_with('#'))
+            .try_fold(
+                Vec::new(),
+                |mut paths, (line_number, line)| -> anyhow::Result<_> {
+                    let mut elements = line.split_whitespace();
+                    if let Some(path) = elements.next() {
+                        let owners = elements.fold(Vec::new(), |mut result, owner| {
+                            if let Ok(owner) = owner.parse() {
+                                result.push(owner)
+                            }
+                            result
+                        });
+                        let pattern = pattern(path)
+                            .map_err(|error| anyhow::anyhow!("line {line_number}: {error}"))?;
+                        paths.push((pattern, owners))
+                    }
+                    Ok(paths)
+                },
+            )?;
         // last match takes precedence
         paths.reverse();
         Ok(GitHubOwners::new(paths))

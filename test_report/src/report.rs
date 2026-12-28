@@ -259,7 +259,10 @@ impl MutTestReport {
             .and_then(|repo_root| {
                 let search = CodeOwners::find_file(
                     repo_root,
-                    &env::var(constants::TRUNK_CODEOWNERS_PATH_ENV).ok(),
+                    env::var(constants::TRUNK_CODEOWNERS_PATH_ENV)
+                        .ok()
+                        .as_ref()
+                        .map(Path::new),
                     requested_codeowners_type().map(Into::into),
                 );
                 if let Some(warning) = search.warning() {

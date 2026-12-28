@@ -13,8 +13,8 @@ pub struct Notice {
 pub enum NoticeKind {
     /// Part of the Bazel BEP file couldn't be parsed.
     BepParseError,
-    /// No CODEOWNERS file is at the requested path, so the default locations were searched.
-    CodeownersPathMissing,
+    /// No CODEOWNERS file is at the requested path, or the file couldn't be parsed.
+    CodeownersWarning,
 }
 
 impl Notice {
@@ -25,9 +25,9 @@ impl Notice {
         }
     }
 
-    pub fn codeowners_path_missing<T: Into<String>>(message: T) -> Self {
+    pub fn codeowners_warning<T: Into<String>>(message: T) -> Self {
         Self {
-            kind: NoticeKind::CodeownersPathMissing,
+            kind: NoticeKind::CodeownersWarning,
             message: message.into(),
         }
     }

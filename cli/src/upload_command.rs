@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::env;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 
 use api::client::{ApiClient, ApiErrorEndpoint, GithubForkPullRequest};
@@ -556,14 +556,10 @@ pub async fn run_upload(
 
     let codeowners_search = CodeOwners::find_file(
         &meta.base_props.repo.repo_root,
-        &upload_args.codeowners_path,
+        upload_args.codeowners_path.as_ref().map(Path::new),
         upload_args.codeowners_type.map(Into::into),
     );
-    notices.extend(
-        codeowners_search
-            .warning()
-            .map(Notice::codeowners_path_missing),
-    );
+    notices.extend(codeowners_search.warning().map(Notice::codeowners_warning));
 
     let file_set_builder = gather_post_test_context(
         &mut meta,

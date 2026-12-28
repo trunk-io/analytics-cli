@@ -2,9 +2,9 @@ mod entry;
 mod error;
 mod file;
 mod reference_extractor;
-mod section_rules;
 mod section;
 mod section_parser;
+mod section_rules;
 pub mod user;
 
 use std::{
@@ -99,17 +99,24 @@ impl FromReader for GitLabOwners {
         let buf_reader = BufReader::new(read);
         let file = File::new(buf_reader, None);
         if !file.valid() {
-            let error_messages: Vec<String> =
-                file.errors().iter().map(ToString::to_string).collect();
-            // check if failure should stop parsing
-            if file.errors().iter().any(|e| e.is_fatal()) {
-                return Err(anyhow::Error::msg(error_messages.join("\n")));
-            } else {
-                tracing::warn!(
-                    "Suboptimal errors found when parsing CODEOWNERS:\n{}",
-                    error_messages.join("\n").replace('\t', " ")
-                );
+            let (fatal, suboptimal): (Vec<_>, Vec<_>) = file
+                .errors()
+                .into_iter()
+                .partition(|error| error.is_fatal());
+            let messages = |errors: Vec<Error>, separator| {
+                errors
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(separator)
+            };
+            if !fatal.is_empty() {
+                return Err(anyhow::Error::msg(messages(fatal, "; ")));
             }
+            tracing::warn!(
+                "Suboptimal errors found when parsing CODEOWNERS:\n{}",
+                messages(suboptimal, "\n")
+            );
         }
 
         Ok(GitLabOwners { file })

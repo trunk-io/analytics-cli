@@ -1,4 +1,8 @@
-use std::{collections::BTreeMap, io::BufReader, path::PathBuf};
+use std::{
+    collections::BTreeMap,
+    io::BufReader,
+    path::{Path, PathBuf},
+};
 
 use bundle::{FileSet, FileSetBuilder, FileSetTestRunnerReport};
 use clap::Args;
@@ -106,7 +110,7 @@ pub struct ValidateRunResult {
     pub(crate) file_sets: Vec<FileSetResult>,
     pub(crate) file_parse_issues: Vec<ParseIssues>,
     pub(crate) test_issues: Vec<TestIssues>,
-    pub(crate) missing_codeowners_path: Option<String>,
+    pub(crate) codeowners_warning: Option<String>,
     pub(crate) codeowners_issues: Option<CodeownersIssues>,
 }
 
@@ -271,8 +275,12 @@ async fn validate(
         .collect();
     let test_issues = gen_test_issues(&report_validations);
 
-    let codeowners_search = CodeOwners::find_file(&current_dir, &codeowners_path, codeowners_type);
-    let missing_codeowners_path = codeowners_search.warning();
+    let codeowners_search = CodeOwners::find_file(
+        &current_dir,
+        codeowners_path.as_ref().map(Path::new),
+        codeowners_type,
+    );
+    let codeowners_warning = codeowners_search.warning();
     let codeowners_issues =
         gen_codeowners_issues(codeowners_search.into_codeowners(), &report_validations);
 
@@ -281,7 +289,7 @@ async fn validate(
         file_sets: file_set_results,
         file_parse_issues,
         test_issues,
-        missing_codeowners_path,
+        codeowners_warning,
         codeowners_issues,
     })
 }
