@@ -1,4 +1,5 @@
 mod codeowners;
+mod escapes;
 mod github;
 mod gitlab;
 mod owners_by_file;

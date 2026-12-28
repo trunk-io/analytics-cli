@@ -5,6 +5,7 @@ use indexmap::IndexMap;
 use lazy_static::lazy_static;
 
 use super::{Entry, Error, Section, SectionParser, section_rules::SectionRules};
+use crate::escapes::translate_escapes;
 use crate::gitlab::{ErrorType, ReferenceExtractor};
 
 pub type ParsedData = IndexMap<String, IndexMap<String, Entry>>;
@@ -235,6 +236,7 @@ impl File {
 
         let mut pattern = String::from(POUND_ESCAPE.replace(&pattern, "#"));
         pattern = String::from(WHITESPACE_ESCAPE.replace_all(&pattern, " "));
+        pattern = translate_escapes(&pattern).into_owned();
 
         if !pattern.starts_with('/') {
             pattern = format!("/**/{pattern}");

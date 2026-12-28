@@ -17,6 +17,7 @@ The GitHub parser supports the standard GitHub CODEOWNERS format, which includes
 - Pattern matching using glob syntax
 - Owner specifications in the form of `@username`, `@org/team`, or email addresses
 - Comments (lines starting with `#`)
+- Escaped wildcards in a path (e.g., `/app/\[id\]/page.tsx` for a file in a directory named `[id]`)
 - Pattern precedence rules (last matching pattern wins)
 
 ### GitLab Support

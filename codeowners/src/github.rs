@@ -17,6 +17,7 @@ use regex::Regex;
 
 use crate::{
     FromPath, FromReader, OwnersOfPath,
+    escapes::translate_escapes,
     pattern_index::{Case, PatternIndex},
 };
 
@@ -275,10 +276,11 @@ impl PatternWithFallback {
 }
 
 fn pattern(path: &str) -> anyhow::Result<PatternWithFallback> {
+    let path = translate_escapes(path);
     // a pattern matches at any depth, unless it starts with an anchor or
     // names its leading directories with a wildcard
     let prefixed = if path.starts_with('/') || (path.starts_with('*') && path.contains('/')) {
-        path.to_owned()
+        path.into_owned()
     } else {
         format!("**/{}", path)
     };
