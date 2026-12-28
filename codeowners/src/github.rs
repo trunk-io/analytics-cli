@@ -117,19 +117,15 @@ impl OwnersOfPath for GitHubOwners {
     }
 }
 
+const MATCH_OPTIONS: MatchOptions = MatchOptions {
+    case_sensitive: false,
+    require_literal_separator: true,
+    require_literal_leading_dot: false,
+};
+
 fn owns_path(pattern: &PatternWithFallback, path: &Path, path_str: &str) -> bool {
-    let opts = MatchOptions {
-        case_sensitive: false,
-        require_literal_separator: pattern.contains('/'),
-        require_literal_leading_dot: false,
-    };
-    // a wildcard must not match a directory path's trailing slash
-    let path_opts = MatchOptions {
-        require_literal_separator: opts.require_literal_separator || path_str.ends_with('/'),
-        ..opts
-    };
-    if pattern.matches_path_with(path, path_opts)
-        || without_leading_dot(path).is_some_and(|path| pattern.matches_path_with(path, path_opts))
+    if pattern.matches_path(path)
+        || without_leading_dot(path).is_some_and(|path| pattern.matches_path(path))
     {
         return true;
     }
@@ -137,8 +133,7 @@ fn owns_path(pattern: &PatternWithFallback, path: &Path, path_str: &str) -> bool
     // foo/bar @owner should indicate that foo/bar/baz.rs is
     // owned by @owner, and that the directory foo/bar/ is too
     !pattern.is_direct_children()
-        && owning_directories(path, path_str)
-            .any(|directory| pattern.matches_path_with(directory, opts))
+        && owning_directories(path, path_str).any(|directory| pattern.matches_path(directory))
 }
 
 // NOTE: if the path is relative, we need to strip the leading dot
@@ -264,31 +259,25 @@ impl PatternWithFallback {
         Ok(result)
     }
 
-    pub fn matches_path_with(&self, path: &Path, options: MatchOptions) -> bool {
-        self.base.matches_path_with(path, options)
+    fn matches_path(&self, path: &Path) -> bool {
+        self.base.matches_path_with(path, MATCH_OPTIONS)
             || self
                 .fallback
                 .as_ref()
-                .is_some_and(|fallback| fallback.matches_path_with(path, options))
+                .is_some_and(|fallback| fallback.matches_path_with(path, MATCH_OPTIONS))
     }
 
+    /// `docs/*` and `/*` own the files in one directory, but not in the directories below it.
     pub fn is_direct_children(&self) -> bool {
-        self.fallback.is_none() && self.base.as_str().ends_with("/*")
-    }
-
-    pub fn contains(&self, sub: char) -> bool {
-        self.base.as_str().contains(sub)
-            || self
-                .fallback
-                .as_ref()
-                .is_some_and(|fallback| fallback.as_str().contains(sub))
+        let base = self.base.as_str();
+        self.fallback.is_none() && (base == "*" || base.ends_with("/*"))
     }
 }
 
 fn pattern(path: &str) -> anyhow::Result<PatternWithFallback> {
-    // if pattern starts with anchor or explicit wild card, it should
-    // match any prefix
-    let prefixed = if path.starts_with('*') || path.starts_with('/') {
+    // a pattern matches at any depth, unless it starts with an anchor or
+    // names its leading directories with a wildcard
+    let prefixed = if path.starts_with('/') || (path.starts_with('*') && path.contains('/')) {
         path.to_owned()
     } else {
         format!("**/{}", path)
@@ -646,21 +635,21 @@ mod tests {
                 ),
                 (
                     PatternWithFallback {
-                        base: Pattern::new("*.go").unwrap(),
+                        base: Pattern::new("**/*.go").unwrap(),
                         fallback: None,
                     },
                     vec![GitHubOwner::Email("docs@example.com".into())]
                 ),
                 (
                     PatternWithFallback {
-                        base: Pattern::new("*.js").unwrap(),
+                        base: Pattern::new("**/*.js").unwrap(),
                         fallback: None,
                     },
                     vec![GitHubOwner::Username("@js-owner".into())]
                 ),
                 (
                     PatternWithFallback {
-                        base: Pattern::new("*").unwrap(),
+                        base: Pattern::new("**/*").unwrap(),
                         fallback: None,
                     },
                     vec![
@@ -883,42 +872,32 @@ mod tests {
         assert_eq!(pat.fallback.as_ref().unwrap().as_str(), "src/components/**");
 
         // Verify the fallback pattern actually matches nested paths
-        let opts = glob::MatchOptions {
-            case_sensitive: false,
-            require_literal_separator: true,
-            require_literal_leading_dot: false,
-        };
         let nested_path = Path::new("src/components/ui/buttons/primary_button.rs");
 
         // Base should NOT match (it's just "src/components")
-        assert!(!pat.base.matches_path_with(nested_path, opts));
+        assert!(!pat.base.matches_path_with(nested_path, MATCH_OPTIONS));
 
         // Fallback SHOULD match
         assert!(
             pat.fallback
                 .as_ref()
                 .unwrap()
-                .matches_path_with(nested_path, opts),
+                .matches_path_with(nested_path, MATCH_OPTIONS),
             "Fallback pattern 'src/components/**' should match deeply nested path"
         );
 
-        // Combined matches_path_with should work
-        assert!(pat.matches_path_with(nested_path, opts));
+        // Combined matches_path should work
+        assert!(pat.matches_path(nested_path));
     }
 
     #[test]
     fn parent_walking_matches_intermediate_paths() {
         let pat = pattern("/src/components").unwrap();
-        let opts = glob::MatchOptions {
-            case_sensitive: false,
-            require_literal_separator: true,
-            require_literal_leading_dot: false,
-        };
 
         // The base pattern should match the exact directory path
         assert!(
             pat.base
-                .matches_path_with(Path::new("src/components"), opts),
+                .matches_path_with(Path::new("src/components"), MATCH_OPTIONS),
             "Base pattern 'src/components' should match exact path 'src/components'"
         );
 
@@ -927,7 +906,7 @@ mod tests {
             pat.fallback
                 .as_ref()
                 .unwrap()
-                .matches_path_with(Path::new("src/components/ui"), opts),
+                .matches_path_with(Path::new("src/components/ui"), MATCH_OPTIONS),
             "Fallback 'src/components/**' should match 'src/components/ui'"
         );
     }
