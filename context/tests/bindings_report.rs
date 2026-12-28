@@ -2,9 +2,10 @@
 
 use std::io::BufReader;
 
-use context::junit::bindings::{BindingsReport, BindingsTestCaseStatusStatus};
+use context::junit::bindings::{BindingsReport, BindingsTestCase, BindingsTestCaseStatusStatus};
 use context::junit::parser::JunitParser;
 use context::junit::validator::{JunitValidationLevel, JunitValidationType};
+use proto::Timestamp;
 use proto::test_context::test_run::{
     AttemptNumber, CodeOwner, LineNumber, TestCaseRun, TestCaseRunStatus, TestResult,
 };
@@ -521,4 +522,19 @@ fn test_result_suites_keep_first_appearance_order() {
             ("beta".into(), vec!["case_4".into()]),
         ]
     );
+}
+
+#[test]
+fn out_of_range_timestamps_count_as_missing() {
+    // Microseconds where seconds belong
+    let at = |seconds| Some(Timestamp { seconds, nanos: 0 });
+    let test_case = BindingsTestCase::from(TestCaseRun {
+        started_at: at(1_790_786_491_000_000),
+        finished_at: at(1_790_786_492_000_000),
+        ..Default::default()
+    });
+
+    assert_eq!(test_case.timestamp, Some(0));
+    assert_eq!(test_case.timestamp_micros, Some(0));
+    assert_eq!(test_case.time, Some(0.0));
 }

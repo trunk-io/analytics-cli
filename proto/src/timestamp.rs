@@ -26,7 +26,8 @@ impl Timestamp {
         }
     }
 
-    fn to_datetime(self) -> Option<DateTime<Utc>> {
+    /// `None` when the time is outside the range `chrono` can hold.
+    pub fn to_datetime(self) -> Option<DateTime<Utc>> {
         let Self { seconds, nanos } = self.normalized();
         DateTime::from_timestamp(seconds, nanos as u32)
     }
@@ -44,14 +45,6 @@ impl From<DateTime<Utc>> for Timestamp {
 impl From<SystemTime> for Timestamp {
     fn from(time: SystemTime) -> Self {
         DateTime::<Utc>::from(time).into()
-    }
-}
-
-impl From<Timestamp> for DateTime<Utc> {
-    fn from(timestamp: Timestamp) -> Self {
-        timestamp
-            .to_datetime()
-            .expect("invalid or out-of-range datetime")
     }
 }
 

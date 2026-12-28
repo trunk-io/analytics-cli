@@ -22,7 +22,8 @@ struct TimestampWrapper {
 
 impl From<proto::Timestamp> for TimestampWrapper {
     fn from(value: proto::Timestamp) -> Self {
-        let datetime = chrono::DateTime::from(value.clone());
+        // An out-of-range time counts as a missing one
+        let datetime = value.to_datetime().unwrap_or_default();
         TimestampWrapper {
             datetime,
             timestamp: datetime.timestamp(),
@@ -58,8 +59,8 @@ impl From<TestCaseRun> for BindingsTestCase {
     ) -> Self {
         let started_at = started_at.unwrap_or_default();
         let started_at_wrapper = TimestampWrapper::from(started_at);
-        let time = (chrono::DateTime::from(finished_at.unwrap_or_default())
-            - started_at_wrapper.datetime)
+        let finished_at = TimestampWrapper::from(finished_at.unwrap_or_default());
+        let time = (finished_at.datetime - started_at_wrapper.datetime)
             .to_std()
             .unwrap_or_default();
         let classname = if classname.is_empty() {
