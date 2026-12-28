@@ -48,13 +48,8 @@ impl Error {
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        let Self {
-            error_type,
-            line_number,
-            path,
-        } = &self;
-        let inner = format!("{}:{line_number}\t{error_type}", path.to_string_lossy());
-        f.write_str(inner.as_str())
+        // `line_number` counts from zero
+        write!(f, "line {}: {}", self.line_number + 1, self.error_type)
     }
 }
 

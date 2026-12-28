@@ -273,6 +273,44 @@ fn validate_prints_only_the_json_summary_on_stdout() {
     assert_eq!(summary["notices"][0]["kind"], "BEP_PARSE_ERROR");
 }
 
+#[test]
+fn validate_warns_when_the_codeowners_path_variable_names_no_file() {
+    let temp_dir = tempdir().unwrap();
+    generate_mock_valid_junit_xmls(&temp_dir);
+    generate_mock_codeowners(&temp_dir);
+
+    let assert = CommandBuilder::validate(temp_dir.path())
+        .command()
+        .env("TRUNK_CODEOWNERS_PATH", "missing")
+        .args(["--output-format", "json"])
+        .assert()
+        .success()
+        .stderr(predicate::str::contains(
+            "⚠️  No CODEOWNERS file found at `missing`, using `",
+        ));
+
+    let summary: serde_json::Value = serde_json::from_slice(&assert.get_output().stdout).unwrap();
+    assert_eq!(summary["notices"][0]["kind"], "CODEOWNERS_WARNING");
+}
+
+#[test]
+fn validate_warns_when_the_codeowners_file_cannot_be_parsed() {
+    let temp_dir = tempdir().unwrap();
+    generate_mock_valid_junit_xmls(&temp_dir);
+    fs::write(temp_dir.path().join("CODEOWNERS"), "* @a\nfoo**bar @b").unwrap();
+
+    CommandBuilder::validate(temp_dir.path())
+        .command()
+        .args(["--codeowners-type", "github"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Found codeowners path:"))
+        .stderr(predicate::str::contains(
+            "⚠️  Could not parse the CODEOWNERS file `",
+        ))
+        .stderr(predicate::str::contains("line 2: Pattern syntax error"));
+}
+
 /// analytics-cli 1.0.0 removed `--hide-banner`; clap rejects it rather than ignoring it.
 #[test]
 fn validate_rejects_hide_banner() {

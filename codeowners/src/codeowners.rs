@@ -1,6 +1,6 @@
 use std::{
     fs::File,
-    io::{Read, Seek},
+    io::Seek,
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -21,8 +21,8 @@ use wasm_bindgen::prelude::*;
 #[cfg(feature = "pyo3")]
 use crate::{github::BindingsGitHubOwners, gitlab::BindingsGitLabOwners};
 use crate::{
-    github::{GitHubOwner, GitHubOwners},
-    gitlab::{GitLabOwner, GitLabOwners},
+    github::GitHubOwners,
+    gitlab::GitLabOwners,
     traits::{FromReader, OwnersOfPath},
 };
 
@@ -34,6 +34,67 @@ pub struct CodeOwners {
     pub path: PathBuf,
     #[serde(skip_serializing, skip_deserializing)]
     pub owners: Option<Owners>,
+}
+
+/// How the search for a CODEOWNERS file ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CodeOwnersSearch {
+    /// At the requested path, or at a default location when no path was requested
+    Found(CodeOwners),
+    /// A file is there, but its rules can't be read, so `codeowners` has no owners
+    Unparseable {
+        codeowners: CodeOwners,
+        error: String,
+    },
+    /// Nothing is at the requested path. `fallback` is how the search of the default locations
+    /// ended.
+    RequestedMissing {
+        requested_path: PathBuf,
+        fallback: Box<CodeOwnersSearch>,
+    },
+    /// No path was requested, and no default location has a file
+    NotFound,
+}
+
+impl CodeOwnersSearch {
+    /// What to tell the user when the path they asked for, or the file found, could not be used.
+    pub fn warning(&self) -> Option<String> {
+        match self {
+            Self::Found(_) | Self::NotFound => None,
+            Self::Unparseable {
+                codeowners: CodeOwners { path, .. },
+                error,
+            } => Some(format!(
+                "Could not parse the CODEOWNERS file `{}`, so tests will have no owners: {error}",
+                path.display()
+            )),
+            Self::RequestedMissing {
+                requested_path,
+                fallback,
+            } => {
+                let missing = format!("No CODEOWNERS file found at `{}`", requested_path.display());
+                Some(match fallback.as_ref() {
+                    Self::Found(CodeOwners { path, .. }) => {
+                        format!("{missing}, using `{}`", path.display())
+                    }
+                    Self::NotFound => format!("{missing} or in the default locations"),
+                    unusable => [missing]
+                        .into_iter()
+                        .chain(unusable.warning())
+                        .collect::<Vec<_>>()
+                        .join(". "),
+                })
+            }
+        }
+    }
+
+    pub fn into_codeowners(self) -> Option<CodeOwners> {
+        match self {
+            Self::Found(codeowners) | Self::Unparseable { codeowners, .. } => Some(codeowners),
+            Self::RequestedMissing { fallback, .. } => fallback.into_codeowners(),
+            Self::NotFound => None,
+        }
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
@@ -52,86 +113,58 @@ pub struct CodeOwnersFile {
     pub owners_source: OwnersSource,
 }
 
-pub fn flatten_code_owners(codeowners: &CodeOwners, file: &String) -> Vec<String> {
-    match codeowners.owners.as_ref() {
-        Some(Owners::GitHubOwners(owners)) => {
-            let owners = owners.of(file).unwrap_or_default();
-            return owners
-                .iter()
-                .map(|github_owner| match github_owner {
-                    GitHubOwner::Username(name)
-                    | GitHubOwner::Team(name)
-                    | GitHubOwner::Email(name) => name.clone(),
-                })
-                .collect();
-        }
-        Some(Owners::GitLabOwners(owners)) => {
-            let owners = owners.of(file).unwrap_or_default();
-            return owners
-                .iter()
-                .map(|gitlab_owner| match gitlab_owner {
-                    GitLabOwner::Name(name) | GitLabOwner::Email(name) => name.clone(),
-                })
-                .collect();
-        }
-        None => {
-            vec![]
-        }
-    }
+pub fn flatten_code_owners(codeowners: &CodeOwners, file: &str) -> Vec<String> {
+    codeowners
+        .owners
+        .as_ref()
+        .map(|owners| associate_codeowners(owners, file))
+        .unwrap_or_default()
 }
 
 impl CodeOwners {
-    pub fn find_file<T: AsRef<Path>, U: AsRef<Path>>(
+    /// Looks for a CODEOWNERS file at `requested_path`, which names the file or the directory that
+    /// holds it, then at the default locations.
+    pub fn find_file<T: AsRef<Path>>(
         repo_root: T,
-        codeowners_path_cli_option: &Option<U>,
+        requested_path: Option<&Path>,
         owners_source: Option<OwnersSource>,
-    ) -> Option<Self> {
-        let cli_option_location = codeowners_path_cli_option
-            .as_slice()
+    ) -> CodeOwnersSearch {
+        let repo_root = repo_root.as_ref();
+        // CI often sets an environment variable to nothing rather than leaving it unset
+        let requested_path = requested_path.filter(|path| !path.as_os_str().is_empty());
+        let Some(requested_path) = requested_path else {
+            return Self::find_default(repo_root, owners_source);
+        };
+        match locate_requested(repo_root, requested_path) {
+            Some(file) => Self::from_file(&file, owners_source),
+            None => CodeOwnersSearch::RequestedMissing {
+                requested_path: requested_path.to_path_buf(),
+                fallback: Box::new(Self::find_default(repo_root, owners_source)),
+            },
+        }
+    }
+
+    fn find_default(repo_root: &Path, owners_source: Option<OwnersSource>) -> CodeOwnersSearch {
+        CODEOWNERS_LOCATIONS
             .iter()
-            .map(|path_str| -> &Path { path_str.as_ref() });
-        let default_locations = CODEOWNERS_LOCATIONS
-            .iter()
-            .map(|path_str| -> &Path { path_str.as_ref() });
-        let mut all_locations = cli_option_location.chain(default_locations);
+            .find_map(|location| locate_in_directory(repo_root, location.as_ref()))
+            .map_or(CodeOwnersSearch::NotFound, |file| {
+                Self::from_file(&file, owners_source)
+            })
+    }
 
-        let codeowners_path =
-            all_locations.find_map(|location| locate_codeowners(&repo_root, location));
-
-        codeowners_path.map(|path| {
-            let owners_result: anyhow::Result<Owners> = File::open(&path)
-                .map_err(anyhow::Error::from)
-                .and_then(|mut file| {
-                    let parse_github = |r: &mut File| {
-                        GitHubOwners::from_reader(r.by_ref()).map(Owners::GitHubOwners)
-                    };
-                    let parse_gitlab = |r: &mut File| {
-                        GitLabOwners::from_reader(r.by_ref()).map(Owners::GitLabOwners)
-                    };
-                    match owners_source {
-                        Some(OwnersSource::GitHub) => parse_github(&mut file),
-                        Some(OwnersSource::GitLab) => parse_gitlab(&mut file),
-                        _ => parse_gitlab(&mut file).or_else(|_| {
-                            file.seek(std::io::SeekFrom::Start(0))?;
-                            parse_github(&mut file)
-                        }),
-                    }
-                });
-
-            if let Err(ref err) = owners_result {
-                tracing::warn!(
-                    "Found CODEOWNERS file `{}`, but couldn't parse it: {}",
-                    path.to_string_lossy(),
-                    err
-                );
-            }
-
-            let owners = Result::ok(owners_result);
-            Self {
-                path: path.canonicalize().unwrap(),
-                owners,
-            }
-        })
+    fn from_file(path: &Path, owners_source: Option<OwnersSource>) -> CodeOwnersSearch {
+        let codeowners = |owners| Self {
+            path: path.canonicalize().unwrap_or_else(|_| path.to_path_buf()),
+            owners,
+        };
+        match read_owners(path, owners_source) {
+            Ok(owners) => CodeOwnersSearch::Found(codeowners(Some(owners))),
+            Err(error) => CodeOwnersSearch::Unparseable {
+                codeowners: codeowners(None),
+                error: error.to_string(),
+            },
+        }
     }
 
     // TODO(TRUNK-13783): take in origin path and parse CODEOWNERS based on location
@@ -323,17 +356,35 @@ pub async fn associate_codeowners_multithreaded<T: AsRef<Path> + Send + Sync + '
 
 const CODEOWNERS: &str = "CODEOWNERS";
 
-fn locate_codeowners<T, U>(repo_root: T, location: U) -> Option<PathBuf>
-where
-    T: AsRef<Path>,
-    U: AsRef<Path>,
-{
-    let file = repo_root.as_ref().join(location).join(CODEOWNERS);
+fn read_owners(path: &Path, owners_source: Option<OwnersSource>) -> Result<Owners> {
+    let mut file = File::open(path)?;
+    let parse_github = |file: &mut File| GitHubOwners::from_reader(file).map(Owners::GitHubOwners);
+    let parse_gitlab = |file: &mut File| GitLabOwners::from_reader(file).map(Owners::GitLabOwners);
+    match owners_source {
+        Some(OwnersSource::GitHub) => parse_github(&mut file),
+        Some(OwnersSource::GitLab) => parse_gitlab(&mut file),
+        // Files on GitHub are read as GitLab's too, so that parser has one rule that is not standard
+        // for GitLab: see `SectionRules::last_match`
+        Some(OwnersSource::Unknown) | None => parse_gitlab(&mut file).or_else(|_| {
+            file.rewind()?;
+            parse_github(&mut file)
+        }),
+    }
+}
+
+/// `requested_path` names the file itself or the directory that holds it.
+fn locate_requested(repo_root: &Path, requested_path: &Path) -> Option<PathBuf> {
+    let file = repo_root.join(requested_path);
     if file.is_file() {
         Some(file)
     } else {
-        None
+        locate_in_directory(repo_root, requested_path)
     }
+}
+
+fn locate_in_directory(repo_root: &Path, directory: &Path) -> Option<PathBuf> {
+    let file = repo_root.join(directory).join(CODEOWNERS);
+    file.is_file().then_some(file)
 }
 
 #[cfg(test)]
@@ -469,21 +520,150 @@ mod tests {
         .unwrap();
 
         let parsed_gitlab =
-            CodeOwners::find_file(&temp_dir, &Some(Path::new(".")), Some(OwnersSource::GitLab))
+            CodeOwners::find_file(&temp_dir, Some(Path::new(".")), Some(OwnersSource::GitLab))
+                .into_codeowners()
                 .unwrap();
-        let gitlab_owners = flatten_code_owners(&parsed_gitlab, &"README.md".to_string());
+        let gitlab_owners = flatten_code_owners(&parsed_gitlab, "README.md");
         assert_eq!(gitlab_owners, vec!["@gitlab-owner".to_string()]);
 
         let parsed_github =
-            CodeOwners::find_file(&temp_dir, &Some(Path::new(".")), Some(OwnersSource::GitHub))
+            CodeOwners::find_file(&temp_dir, Some(Path::new(".")), Some(OwnersSource::GitHub))
+                .into_codeowners()
                 .unwrap();
-        let github_owners = flatten_code_owners(&parsed_github, &"README.md".to_string());
+        let github_owners = flatten_code_owners(&parsed_github, "README.md");
         assert!(github_owners.is_empty());
 
-        let parsed_default = CodeOwners::find_file(&temp_dir, &Some(Path::new(".")), None).unwrap();
-        let default_owners = flatten_code_owners(&parsed_default, &"README.md".to_string());
+        let parsed_default = CodeOwners::find_file(&temp_dir, Some(Path::new(".")), None)
+            .into_codeowners()
+            .unwrap();
+        let default_owners = flatten_code_owners(&parsed_default, "README.md");
         assert_eq!(default_owners, vec!["@gitlab-owner".to_string()]);
 
         fs::remove_dir_all(temp_dir).ok();
+    }
+
+    #[test]
+    fn test_find_file_with_requested_path() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("codeowners-path-test-{}", std::process::id()));
+        fs::create_dir_all(temp_dir.join(".github")).unwrap();
+        fs::create_dir_all(temp_dir.join("custom")).unwrap();
+        fs::write(temp_dir.join(".github/CODEOWNERS"), "* @default").unwrap();
+        fs::write(temp_dir.join("custom/CODEOWNERS"), "* @directory").unwrap();
+        fs::write(temp_dir.join("custom/owners.txt"), "* @file").unwrap();
+        let found = |path: &str, owners: &str| {
+            CodeOwnersSearch::Found(CodeOwners {
+                path: temp_dir.join(path).canonicalize().unwrap(),
+                ..CodeOwners::parse(owners.into(), &OwnersSource::GitLab)
+            })
+        };
+        let search = |requested: &Path| CodeOwners::find_file(&temp_dir, Some(requested), None);
+        let missing = |fallback| CodeOwnersSearch::RequestedMissing {
+            requested_path: "missing".into(),
+            fallback: Box::new(fallback),
+        };
+
+        assert_eq!(
+            search(Path::new("custom")),
+            found("custom/CODEOWNERS", "* @directory")
+        );
+        assert_eq!(
+            search(Path::new("custom/owners.txt")),
+            found("custom/owners.txt", "* @file")
+        );
+        assert_eq!(
+            search(&temp_dir.join("custom/owners.txt")),
+            found("custom/owners.txt", "* @file")
+        );
+        assert_eq!(
+            search(Path::new("")),
+            found(".github/CODEOWNERS", "* @default")
+        );
+        assert_eq!(
+            search(Path::new("missing")),
+            missing(found(".github/CODEOWNERS", "* @default"))
+        );
+
+        fs::remove_file(temp_dir.join(".github/CODEOWNERS")).unwrap();
+        assert_eq!(
+            search(Path::new("missing")),
+            missing(CodeOwnersSearch::NotFound)
+        );
+        assert_eq!(search(Path::new("")), CodeOwnersSearch::NotFound);
+
+        fs::remove_dir_all(temp_dir).ok();
+    }
+
+    #[test]
+    fn test_find_file_reports_an_unparseable_file() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("codeowners-parse-test-{}", std::process::id()));
+        fs::create_dir_all(&temp_dir).unwrap();
+        fs::write(temp_dir.join("CODEOWNERS"), "* @a\nfoo**bar @b").unwrap();
+        fs::write(temp_dir.join("sections"), "* @a\n\n[] @b").unwrap();
+        let unparseable = |path: &str, error: &str| CodeOwnersSearch::Unparseable {
+            codeowners: CodeOwners {
+                path: temp_dir.join(path).canonicalize().unwrap(),
+                owners: None,
+            },
+            error: error.into(),
+        };
+
+        assert_eq!(
+            CodeOwners::find_file(&temp_dir, None, Some(OwnersSource::GitHub)),
+            unparseable(
+                "CODEOWNERS",
+                "line 2: Pattern syntax error near position 5: recursive wildcards must form a \
+                 single path component"
+            )
+        );
+        assert_eq!(
+            CodeOwners::find_file(
+                &temp_dir,
+                Some(Path::new("sections")),
+                Some(OwnersSource::GitLab)
+            ),
+            unparseable("sections", "line 3: missing section name")
+        );
+
+        fs::remove_dir_all(temp_dir).ok();
+    }
+
+    #[test]
+    fn test_search_warns_when_it_cannot_use_what_was_asked_for() {
+        let codeowners = CodeOwners {
+            path: "/repo/CODEOWNERS".into(),
+            owners: None,
+        };
+        let found = CodeOwnersSearch::Found(codeowners.clone());
+        let unparseable = CodeOwnersSearch::Unparseable {
+            codeowners,
+            error: "line 2: bad".into(),
+        };
+        let missing = |fallback| CodeOwnersSearch::RequestedMissing {
+            requested_path: "missing".into(),
+            fallback: Box::new(fallback),
+        };
+
+        assert_eq!(found.warning(), None);
+        assert_eq!(CodeOwnersSearch::NotFound.warning(), None);
+        assert_eq!(
+            unparseable.warning().unwrap(),
+            "Could not parse the CODEOWNERS file `/repo/CODEOWNERS`, so tests will have no owners: \
+             line 2: bad"
+        );
+        assert_eq!(
+            missing(found).warning().unwrap(),
+            "No CODEOWNERS file found at `missing`, using `/repo/CODEOWNERS`"
+        );
+        assert_eq!(
+            missing(unparseable).warning().unwrap(),
+            "No CODEOWNERS file found at `missing`. Could not parse the CODEOWNERS file \
+             `/repo/CODEOWNERS`, so tests will have no owners: line 2: bad"
+        );
+        assert_eq!(
+            missing(CodeOwnersSearch::NotFound).warning().unwrap(),
+            "No CODEOWNERS file found at `missing` or in the default locations"
+        );
     }
 }

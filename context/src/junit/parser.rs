@@ -1,11 +1,10 @@
 use std::{
-    collections::HashMap,
     fmt::{Display, Formatter, Result},
     io::BufRead,
     mem,
 };
 
-use codeowners::CodeOwners;
+use codeowners::{CodeOwners, OwnersByFile};
 #[cfg(feature = "bindings")]
 use prost::Message;
 use proto::Timestamp;
@@ -229,8 +228,7 @@ impl JunitParser {
             test_runner_config,
         } = options;
         let mut test_case_runs = Vec::new();
-        // Test cases often share a file, and matching a path against a large CODEOWNERS is slow
-        let mut codeowners_by_path: HashMap<String, Vec<String>> = HashMap::new();
+        let mut owners_by_file = codeowners.map(OwnersByFile::new);
         for report in self.reports {
             for test_suite in report.test_suites {
                 let single_test_case = test_suite.test_cases.len() == 1;
@@ -387,7 +385,7 @@ impl JunitParser {
                         .or_else(|| test_suite.extra.get(extra_attrs::FILEPATH))
                         .map(|v| v.to_string())
                         .unwrap_or_default();
-                    if codeowners.is_some() {
+                    if let Some(owners_by_file) = owners_by_file.as_mut() {
                         let codeowners_path = if !file.is_empty() {
                             Some(file.clone())
                         } else if let Some(TestRunnerConfig::Bazel {
@@ -400,20 +398,11 @@ impl JunitParser {
                             None
                         };
                         if let Some(path) = codeowners_path {
-                            let resolved: Option<Vec<String>> = codeowners.as_ref().map(|co| {
-                                codeowners_by_path
-                                    .entry(path)
-                                    .or_insert_with_key(|path| {
-                                        codeowners::flatten_code_owners(co, path)
-                                    })
-                                    .clone()
-                            });
-                            if let Some(resolved) = resolved {
-                                test_case_run.codeowners = resolved
-                                    .into_iter()
-                                    .map(|name| CodeOwner { name: name })
-                                    .collect();
-                            }
+                            test_case_run.codeowners = owners_by_file
+                                .of(&path)
+                                .iter()
+                                .map(|name| CodeOwner { name: name.clone() })
+                                .collect();
                         }
                     }
 

@@ -122,6 +122,24 @@ async fn prints_bep_parse_errors_as_notices_without_a_codeowners_file() {
     );
 }
 
+#[tokio::test]
+async fn prints_a_notice_when_the_codeowners_path_is_missing() {
+    let report = validate_report(&[
+        "--junit-paths",
+        "test_fixtures/summary/validate/unit.xml",
+        "--codeowners-path",
+        "test_fixtures/missing",
+    ])
+    .await;
+    assert_eq!(
+        unstyled(text::render_notices(&report.notices)),
+        [
+            "⚠️  No CODEOWNERS file found at `test_fixtures/missing` or in the default locations",
+            "",
+        ]
+    );
+}
+
 /// One test that ran two days ago: old enough for Trunk to drop, too recent for the validator
 /// to discard as a defaulted timestamp.
 fn old_timestamp_junit_xml() -> String {

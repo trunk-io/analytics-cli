@@ -1,10 +1,11 @@
-use std::{io::BufRead, path::PathBuf};
+use std::{collections::HashMap, io::BufRead, path::PathBuf};
 
 use fancy_regex::Regex;
 use indexmap::IndexMap;
 use lazy_static::lazy_static;
 
-use super::{Entry, Error, Section, SectionParser};
+use super::{Entry, Error, Section, SectionParser, section_rules::SectionRules};
+use crate::escapes::translate_escapes;
 use crate::gitlab::{ErrorType, ReferenceExtractor};
 
 pub type ParsedData = IndexMap<String, IndexMap<String, Entry>>;
@@ -14,7 +15,28 @@ pub type ParsedData = IndexMap<String, IndexMap<String, Entry>>;
 pub struct File {
     path: PathBuf,
     errors: Vec<Error>,
-    parsed_data: ParsedData,
+    sections: IndexMap<String, SectionRules>,
+}
+
+/// Tells which owner lists hold a valid reference, checking each distinct list once. Large files
+/// repeat the same few, and extracting references is slow.
+#[derive(Debug, Default)]
+struct OwnerReferences {
+    has_reference: HashMap<String, bool>,
+}
+
+impl OwnerReferences {
+    fn exist_in(&mut self, owners: &str) -> bool {
+        if let Some(has_reference) = self.has_reference.get(owners) {
+            return *has_reference;
+        }
+        let has_reference = !ReferenceExtractor::new(String::from(owners))
+            .references()
+            .is_empty();
+        self.has_reference
+            .insert(String::from(owners), has_reference);
+        has_reference
+    }
 }
 
 impl File {
@@ -25,7 +47,11 @@ impl File {
             ..Default::default()
         };
 
-        file.parsed_data = file.get_parsed_data(buf_read);
+        file.sections = file
+            .get_parsed_data(buf_read)
+            .into_iter()
+            .map(|(name, entries)| (name, SectionRules::new(entries)))
+            .collect();
 
         file
     }
@@ -33,13 +59,16 @@ impl File {
     // NOTE: Allow reference implementation methods for double-checking
     #[allow(dead_code)]
     pub fn parsed_data(&self) -> ParsedData {
-        self.parsed_data.clone()
+        self.sections
+            .iter()
+            .map(|(name, rules)| (name.clone(), rules.entries().clone()))
+            .collect()
     }
 
     // NOTE: Allow reference implementation methods for double-checking
     #[allow(dead_code)]
     pub fn empty(&self) -> bool {
-        self.parsed_data.values().all(|v| v.is_empty())
+        self.sections.values().all(SectionRules::is_empty)
     }
 
     // NOTE: Allow reference implementation methods for double-checking
@@ -51,16 +80,15 @@ impl File {
     // NOTE: Allow reference implementation methods for double-checking
     #[allow(dead_code)]
     pub fn sections(&self) -> Vec<String> {
-        self.parsed_data.keys().cloned().collect()
+        self.sections.keys().cloned().collect()
     }
 
     // NOTE: Allow reference implementation methods for double-checking
     #[allow(dead_code)]
     pub fn optional_section(&self, section: String) -> bool {
-        self.parsed_data
+        self.sections
             .get(&section)
-            .map(|patterns| patterns.values().all(|entry| entry.optional))
-            .unwrap_or_default()
+            .is_some_and(SectionRules::is_optional)
     }
 
     pub fn entries_for_path(&self, path: String) -> Vec<Entry> {
@@ -78,16 +106,9 @@ impl File {
         } else {
             format!("/{path}")
         };
-        self.parsed_data
-            .iter()
-            .filter_map(|(_, section_entries)| {
-                section_entries
-                    .iter()
-                    .rev()
-                    .find(|(pattern, ..)| File::path_matches(pattern, &path))
-                    .map(|(_, entry)| entry)
-                    .cloned()
-            })
+        self.sections
+            .values()
+            .filter_map(|rules| rules.last_match(&path).cloned())
             .collect()
     }
 
@@ -104,6 +125,7 @@ impl File {
         let mut parsed_sectional_data = ParsedData::new();
         parsed_sectional_data.insert(current_section.name.clone(), Default::default());
 
+        let mut owner_references = OwnerReferences::default();
         for (i, possible_line) in blob.lines().enumerate() {
             let line_number = i;
             if let Ok(line) = possible_line {
@@ -136,6 +158,7 @@ impl File {
                     &mut parsed_sectional_data,
                     &current_section,
                     line_number,
+                    &mut owner_references,
                 );
             }
         }
@@ -149,6 +172,7 @@ impl File {
         parsed: &mut ParsedData,
         section: &Section,
         line_number: usize,
+        owner_references: &mut OwnerReferences,
     ) {
         lazy_static! {
             static ref LINE_PARTITION: Regex = Regex::new(r"(?<!\\)\s+").unwrap();
@@ -170,11 +194,7 @@ impl File {
             );
         let normalized_pattern = File::normalize_pattern(pattern.clone());
 
-        if !entry_owners.is_empty()
-            && ReferenceExtractor::new(entry_owners.clone())
-                .references()
-                .is_empty()
-        {
+        if !entry_owners.is_empty() && !owner_references.exist_in(&entry_owners) {
             self.add_error(ErrorType::InvalidEntryOwnerFormat, line_number);
         }
 
@@ -188,7 +208,10 @@ impl File {
             self.add_error(ErrorType::MissingEntryOwner, line_number);
         }
 
-        parsed.entry(section.name.clone()).or_default().insert(
+        let entries = parsed.entry(section.name.clone()).or_default();
+        // `insert` alone keeps the position of an earlier rule with this pattern
+        entries.shift_remove(&normalized_pattern);
+        entries.insert(
             normalized_pattern,
             Entry::new(
                 pattern,
@@ -216,6 +239,7 @@ impl File {
 
         let mut pattern = String::from(POUND_ESCAPE.replace(&pattern, "#"));
         pattern = String::from(WHITESPACE_ESCAPE.replace_all(&pattern, " "));
+        pattern = translate_escapes(&pattern).into_owned();
 
         if !pattern.starts_with('/') {
             pattern = format!("/**/{pattern}");
@@ -226,22 +250,6 @@ impl File {
         }
 
         pattern
-    }
-
-    fn path_matches<T: AsRef<str>, U: AsRef<str>>(pattern: T, path: U) -> bool {
-        glob::Pattern::new(pattern.as_ref())
-            .ok()
-            .map(|p| {
-                p.matches_with(
-                    path.as_ref(),
-                    glob::MatchOptions {
-                        case_sensitive: true,
-                        require_literal_leading_dot: false,
-                        require_literal_separator: true,
-                    },
-                )
-            })
-            .unwrap_or_default()
     }
 
     fn add_error(&mut self, message: ErrorType, line_number: usize) {
@@ -295,7 +303,7 @@ mod tests {
 
     mod parsed_data {
         mod when_codeowners_file_contains_no_sections {
-            use crate::gitlab::file::tests::{owner_line, FILE};
+            use crate::gitlab::file::tests::{FILE, owner_line};
 
             #[test]
             fn parses_all_the_required_lines() {
@@ -332,11 +340,11 @@ mod tests {
 
         mod when_handling_a_sectional_codeowners_file {
             use crate::gitlab::{
+                Section,
                 file::tests::{
                     FILE, FILE_MIXED_CASE_SECTIONAL_CODEOWNERS_EXAMPLE,
                     FILE_SECTIONAL_CODEOWNERS_EXAMPLE,
                 },
-                Section,
             };
 
             mod creates_expected_parsed_sectional_results {
@@ -606,7 +614,7 @@ mod tests {
     }
 
     mod empty {
-        use crate::gitlab::{file::tests::FILE, File};
+        use crate::gitlab::{File, file::tests::FILE};
 
         #[test]
         fn is_not_empty() {

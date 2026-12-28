@@ -13,12 +13,21 @@ pub struct Notice {
 pub enum NoticeKind {
     /// Part of the Bazel BEP file couldn't be parsed.
     BepParseError,
+    /// No CODEOWNERS file is at the requested path, or the file couldn't be parsed.
+    CodeownersWarning,
 }
 
 impl Notice {
     pub fn bep_parse_error<T: Into<String>>(message: T) -> Self {
         Self {
             kind: NoticeKind::BepParseError,
+            message: message.into(),
+        }
+    }
+
+    pub fn codeowners_warning<T: Into<String>>(message: T) -> Self {
+        Self {
+            kind: NoticeKind::CodeownersWarning,
             message: message.into(),
         }
     }
