@@ -19,6 +19,27 @@ pub struct File {
     rule_matchers: OnceLock<Vec<RuleMatcher>>,
 }
 
+/// Tells which owner lists hold a valid reference, checking each distinct list once. Large files
+/// repeat the same few, and extracting references is slow.
+#[derive(Debug, Default)]
+struct OwnerReferences {
+    has_reference: HashMap<String, bool>,
+}
+
+impl OwnerReferences {
+    fn exist_in(&mut self, owners: &str) -> bool {
+        if let Some(has_reference) = self.has_reference.get(owners) {
+            return *has_reference;
+        }
+        let has_reference = !ReferenceExtractor::new(String::from(owners))
+            .references()
+            .is_empty();
+        self.has_reference
+            .insert(String::from(owners), has_reference);
+        has_reference
+    }
+}
+
 impl PartialEq for File {
     fn eq(&self, other: &Self) -> bool {
         self.path == other.path
@@ -119,8 +140,7 @@ impl File {
         let mut parsed_sectional_data = ParsedData::new();
         parsed_sectional_data.insert(current_section.name.clone(), Default::default());
 
-        // Large files repeat the same few owners, and extracting references is slow
-        let mut has_references = HashMap::new();
+        let mut owner_references = OwnerReferences::default();
         for (i, possible_line) in blob.lines().enumerate() {
             let line_number = i;
             if let Ok(line) = possible_line {
@@ -153,7 +173,7 @@ impl File {
                     &mut parsed_sectional_data,
                     &current_section,
                     line_number,
-                    &mut has_references,
+                    &mut owner_references,
                 );
             }
         }
@@ -167,7 +187,7 @@ impl File {
         parsed: &mut ParsedData,
         section: &Section,
         line_number: usize,
-        has_references: &mut HashMap<String, bool>,
+        owner_references: &mut OwnerReferences,
     ) {
         lazy_static! {
             static ref LINE_PARTITION: Regex = Regex::new(r"(?<!\\)\s+").unwrap();
@@ -189,15 +209,7 @@ impl File {
             );
         let normalized_pattern = File::normalize_pattern(pattern.clone());
 
-        if !entry_owners.is_empty()
-            && !*has_references
-                .entry(entry_owners.clone())
-                .or_insert_with_key(|owners| {
-                    !ReferenceExtractor::new(owners.clone())
-                        .references()
-                        .is_empty()
-                })
-        {
+        if !entry_owners.is_empty() && !owner_references.exist_in(&entry_owners) {
             self.add_error(ErrorType::InvalidEntryOwnerFormat, line_number);
         }
 
