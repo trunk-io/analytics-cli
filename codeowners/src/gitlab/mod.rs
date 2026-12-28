@@ -1,6 +1,7 @@
 mod entry;
 mod error;
 mod file;
+mod fnmatch;
 mod reference_extractor;
 mod section;
 mod section_parser;

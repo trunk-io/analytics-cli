@@ -28,10 +28,12 @@ The GitLab parser supports GitLab's CODEOWNERS format, which is a superset of Gi
 - **Sections**: GitLab allows organizing CODEOWNERS rules into named sections (e.g., `[Documentation]`, `[Database]`)
 - Section-level default owners
 - More flexible path matching rules
-- `/app/**` matches everything below `/app/`, as on GitHub. GitLab itself matches only the files directly in it, but repositories on GitHub are often read with this parser, because it is the default.
+- Ruby's `File.fnmatch` wildcards, as GitLab uses: `/app/**` matches only the files directly in `/app/`, and `/app/**/*` matches everything below it
 - An escaped `#` at the start of a pattern (e.g., `\#notes.md` for a file named `#notes.md`)
 
-The parser automatically detects and handles these GitLab-specific features while maintaining compatibility with GitHub-style CODEOWNERS files.
+### Choosing a Format
+
+`CodeOwners::find_file` reads the file in the format that the caller asks for. Without one, it tries GitHub's format first when the repository is on GitHub, and GitLab's format first otherwise. It tries the other format only if the first can't read the file.
 
 ## Binary: `check-codeowners`
 

@@ -27,7 +27,6 @@ fn both_formats_agree_on_common_rule_shapes() {
         ("/app/user*.rb", &["app/user.rb", "app/users.rb"], &["app/user/a.rb", "app/a.rb"]),
         // A directory and everything below it
         ("/app/", &["app/a.rb", "app/a/b/c.rb"], &["app.rb", "lib/app/a.rb"]),
-        ("/app/**", &["app/a.rb", "app/a/b/c.rb"], &["lib/app/a.rb"]),
         ("/app/**/", &["app/a.rb", "app/a/b/c.rb"], &["lib/a.rb"]),
         ("/app/**/*", &["app/a.rb", "app/a/b/c.rb"], &["lib/a.rb"]),
         ("/app/**/**", &["app/a.rb", "app/a/b/c.rb"], &["lib/a.rb"]),
@@ -35,7 +34,7 @@ fn both_formats_agree_on_common_rule_shapes() {
         ("spec/models/user/", &["spec/models/user/a.rb", "packs/a/spec/models/user/b.rb"], &["spec/models/a.rb"]),
         // Wildcards between names
         ("/packs/*/config", &["packs/a/config"], &["packs/config", "packs/a/b/config"]),
-        ("/packs/*/app/**", &["packs/a/app/b/c.rb"], &["packs/a/b/app/c.rb"]),
+        ("/packs/*/app/**/*", &["packs/a/app/b/c.rb"], &["packs/a/b/app/c.rb"]),
         ("/packs/**/user.rb", &["packs/user.rb", "packs/a/b/user.rb"], &["user.rb"]),
         ("/packs/**/*user*", &["packs/a/new_users.rb"], &["packs/a/b.rb"]),
         ("/packs/**/*user*/**/*", &["packs/a/users/b/c.rb"], &["packs/a/b/c.rb"]),
@@ -102,6 +101,26 @@ fn a_repeated_pattern_counts_from_its_last_rule() {
     for source in [OwnersSource::GitHub, OwnersSource::GitLab] {
         assert_eq!(owners_of(rules, source, "app/a.rb"), ["@org/last"]);
         assert_eq!(owners_of(rules, source, "app/b.rb"), ["@org/last"]);
+    }
+}
+
+/// Ruby's `fnmatch`, which GitLab uses, reads a `**` that no `/` follows as `*`.
+#[test]
+fn a_double_star_at_the_end_crosses_directories_only_on_github() {
+    for (pattern, direct, nested) in [
+        ("/app/**", "app/a.rb", "app/a/b.rb"),
+        ("/packs/*/app/**", "packs/a/app/b.rb", "packs/a/app/b/c.rb"),
+        (r"/web/\[id\]/**", "web/[id]/a.tsx", "web/[id]/a/b.tsx"),
+    ] {
+        let rule = format!("{pattern} @org/team");
+        for source in [OwnersSource::GitHub, OwnersSource::GitLab] {
+            assert_eq!(owners_of(&rule, source, direct), ["@org/team"], "{rule}");
+        }
+        assert_eq!(
+            owners_of(&rule, OwnersSource::GitHub, nested),
+            ["@org/team"]
+        );
+        assert!(owners_of(&rule, OwnersSource::GitLab, nested).is_empty());
     }
 }
 

@@ -4,8 +4,9 @@ use fancy_regex::Regex;
 use indexmap::IndexMap;
 use lazy_static::lazy_static;
 
-use super::{Entry, Error, Section, SectionParser, section_rules::SectionRules};
-use crate::escapes::translate_escapes;
+use super::{
+    Entry, Error, Section, SectionParser, fnmatch::glob_from_fnmatch, section_rules::SectionRules,
+};
 use crate::gitlab::{ErrorType, ReferenceExtractor};
 
 pub type ParsedData = IndexMap<String, IndexMap<String, Entry>>;
@@ -239,7 +240,6 @@ impl File {
 
         let mut pattern = String::from(POUND_ESCAPE.replace(&pattern, "#"));
         pattern = String::from(WHITESPACE_ESCAPE.replace_all(&pattern, " "));
-        pattern = translate_escapes(&pattern).into_owned();
 
         if !pattern.starts_with('/') {
             pattern = format!("/**/{pattern}");
@@ -249,7 +249,7 @@ impl File {
             pattern = format!("{pattern}**/*");
         }
 
-        pattern
+        glob_from_fnmatch(&pattern)
     }
 
     fn add_error(&mut self, message: ErrorType, line_number: usize) {

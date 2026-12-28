@@ -155,7 +155,7 @@ pub struct UploadArgs {
         long,
         env = constants::TRUNK_CODEOWNERS_TYPE_ENV,
         value_enum,
-        help = "Specify CODEOWNERS parser type ('github' or 'gitlab'). Optional; when unset, codeowners type will be inferred."
+        help = "Specify CODEOWNERS parser type ('github' or 'gitlab'). Optional; when unset, it is inferred from the repository's host."
     )]
     pub codeowners_type: Option<CodeownersType>,
     #[arg(
@@ -558,6 +558,7 @@ pub async fn run_upload(
         &meta.base_props.repo.repo_root,
         upload_args.codeowners_path.as_ref().map(Path::new),
         upload_args.codeowners_type.map(Into::into),
+        Some(&meta.base_props.repo.repo.host),
     );
     notices.extend(codeowners_search.warning().map(Notice::codeowners_warning));
 

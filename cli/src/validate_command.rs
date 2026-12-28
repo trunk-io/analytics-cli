@@ -279,6 +279,7 @@ async fn validate(
         &current_dir,
         codeowners_path.as_ref().map(Path::new),
         codeowners_type,
+        None,
     );
     let codeowners_warning = codeowners_search.warning();
     let codeowners_issues =

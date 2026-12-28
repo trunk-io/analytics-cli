@@ -1,6 +1,5 @@
 use std::{
-    fs::File,
-    io::Seek,
+    fs,
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -124,41 +123,45 @@ pub fn flatten_code_owners(codeowners: &CodeOwners, file: &str) -> Vec<String> {
 impl CodeOwners {
     /// Looks for a CODEOWNERS file at `requested_path`, which names the file or the directory that
     /// holds it, then at the default locations.
+    ///
+    /// Without an `owners_source`, `repo_host` decides which format to try first.
     pub fn find_file<T: AsRef<Path>>(
         repo_root: T,
         requested_path: Option<&Path>,
         owners_source: Option<OwnersSource>,
+        repo_host: Option<&str>,
     ) -> CodeOwnersSearch {
         let repo_root = repo_root.as_ref();
+        let format = Format::new(owners_source, repo_host);
         // CI often sets an environment variable to nothing rather than leaving it unset
         let requested_path = requested_path.filter(|path| !path.as_os_str().is_empty());
         let Some(requested_path) = requested_path else {
-            return Self::find_default(repo_root, owners_source);
+            return Self::find_default(repo_root, format);
         };
         match locate_requested(repo_root, requested_path) {
-            Some(file) => Self::from_file(&file, owners_source),
+            Some(file) => Self::from_file(&file, format),
             None => CodeOwnersSearch::RequestedMissing {
                 requested_path: requested_path.to_path_buf(),
-                fallback: Box::new(Self::find_default(repo_root, owners_source)),
+                fallback: Box::new(Self::find_default(repo_root, format)),
             },
         }
     }
 
-    fn find_default(repo_root: &Path, owners_source: Option<OwnersSource>) -> CodeOwnersSearch {
+    fn find_default(repo_root: &Path, format: Format) -> CodeOwnersSearch {
         CODEOWNERS_LOCATIONS
             .iter()
             .find_map(|location| locate_in_directory(repo_root, location.as_ref()))
             .map_or(CodeOwnersSearch::NotFound, |file| {
-                Self::from_file(&file, owners_source)
+                Self::from_file(&file, format)
             })
     }
 
-    fn from_file(path: &Path, owners_source: Option<OwnersSource>) -> CodeOwnersSearch {
+    fn from_file(path: &Path, format: Format) -> CodeOwnersSearch {
         let codeowners = |owners| Self {
             path: path.canonicalize().unwrap_or_else(|_| path.to_path_buf()),
             owners,
         };
-        match read_owners(path, owners_source) {
+        match read_owners(path, format) {
             Ok(owners) => CodeOwnersSearch::Found(codeowners(Some(owners))),
             Err(error) => CodeOwnersSearch::Unparseable {
                 codeowners: codeowners(None),
@@ -356,17 +359,48 @@ pub async fn associate_codeowners_multithreaded<T: AsRef<Path> + Send + Sync + '
 
 const CODEOWNERS: &str = "CODEOWNERS";
 
-fn read_owners(path: &Path, owners_source: Option<OwnersSource>) -> Result<Owners> {
-    let mut file = File::open(path)?;
-    let parse_github = |file: &mut File| GitHubOwners::from_reader(file).map(Owners::GitHubOwners);
-    let parse_gitlab = |file: &mut File| GitLabOwners::from_reader(file).map(Owners::GitLabOwners);
-    match owners_source {
-        Some(OwnersSource::GitHub) => parse_github(&mut file),
-        Some(OwnersSource::GitLab) => parse_gitlab(&mut file),
-        Some(OwnersSource::Unknown) | None => parse_gitlab(&mut file).or_else(|_| {
-            file.rewind()?;
-            parse_github(&mut file)
-        }),
+/// Which format to read a CODEOWNERS file as.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Format {
+    GitHub,
+    GitLab,
+    /// The user named no format, so the other one is tried when this one can't read the file
+    GitHubFirst,
+    GitLabFirst,
+}
+
+impl Format {
+    fn new(requested: Option<OwnersSource>, repo_host: Option<&str>) -> Self {
+        match requested {
+            Some(OwnersSource::GitHub) => Self::GitHub,
+            Some(OwnersSource::GitLab) => Self::GitLab,
+            Some(OwnersSource::Unknown) | None => {
+                if repo_host.is_some_and(is_github) {
+                    Self::GitHubFirst
+                } else {
+                    Self::GitLabFirst
+                }
+            }
+        }
+    }
+}
+
+/// GitHub Enterprise is on a company's own domain or on `ghe.com`.
+fn is_github(host: &str) -> bool {
+    host.to_ascii_lowercase()
+        .split(['.', '-'])
+        .any(|label| matches!(label, "github" | "ghe"))
+}
+
+fn read_owners(path: &Path, format: Format) -> Result<Owners> {
+    let bytes = fs::read(path)?;
+    let github = || GitHubOwners::from_reader(bytes.as_slice()).map(Owners::GitHubOwners);
+    let gitlab = || GitLabOwners::from_reader(bytes.as_slice()).map(Owners::GitLabOwners);
+    match format {
+        Format::GitHub => github(),
+        Format::GitLab => gitlab(),
+        Format::GitHubFirst => github().or_else(|error| gitlab().map_err(|_| error)),
+        Format::GitLabFirst => gitlab().or_else(|_| github()),
     }
 }
 
@@ -387,7 +421,6 @@ fn locate_in_directory(repo_root: &Path, directory: &Path) -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
     use std::path::Path;
     use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -517,21 +550,29 @@ mod tests {
         )
         .unwrap();
 
-        let parsed_gitlab =
-            CodeOwners::find_file(&temp_dir, Some(Path::new(".")), Some(OwnersSource::GitLab))
-                .into_codeowners()
-                .unwrap();
+        let parsed_gitlab = CodeOwners::find_file(
+            &temp_dir,
+            Some(Path::new(".")),
+            Some(OwnersSource::GitLab),
+            None,
+        )
+        .into_codeowners()
+        .unwrap();
         let gitlab_owners = flatten_code_owners(&parsed_gitlab, "README.md");
         assert_eq!(gitlab_owners, vec!["@gitlab-owner".to_string()]);
 
-        let parsed_github =
-            CodeOwners::find_file(&temp_dir, Some(Path::new(".")), Some(OwnersSource::GitHub))
-                .into_codeowners()
-                .unwrap();
+        let parsed_github = CodeOwners::find_file(
+            &temp_dir,
+            Some(Path::new(".")),
+            Some(OwnersSource::GitHub),
+            None,
+        )
+        .into_codeowners()
+        .unwrap();
         let github_owners = flatten_code_owners(&parsed_github, "README.md");
         assert!(github_owners.is_empty());
 
-        let parsed_default = CodeOwners::find_file(&temp_dir, Some(Path::new(".")), None)
+        let parsed_default = CodeOwners::find_file(&temp_dir, Some(Path::new(".")), None, None)
             .into_codeowners()
             .unwrap();
         let default_owners = flatten_code_owners(&parsed_default, "README.md");
@@ -555,7 +596,8 @@ mod tests {
                 ..CodeOwners::parse(owners.into(), &OwnersSource::GitLab)
             })
         };
-        let search = |requested: &Path| CodeOwners::find_file(&temp_dir, Some(requested), None);
+        let search =
+            |requested: &Path| CodeOwners::find_file(&temp_dir, Some(requested), None, None);
         let missing = |fallback| CodeOwnersSearch::RequestedMissing {
             requested_path: "missing".into(),
             fallback: Box::new(fallback),
@@ -593,6 +635,45 @@ mod tests {
     }
 
     #[test]
+    fn test_find_file_reads_the_format_of_the_repo_host() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("codeowners-host-test-{}", std::process::id()));
+        fs::create_dir_all(&temp_dir).unwrap();
+        let owners = |rules: &str, source, host| {
+            fs::write(temp_dir.join("CODEOWNERS"), rules).unwrap();
+            let codeowners = CodeOwners::find_file(&temp_dir, None, source, host)
+                .into_codeowners()
+                .unwrap();
+            flatten_code_owners(&codeowners, "app/a/b.rb")
+        };
+
+        // Only GitHub's `**` matches below the first level here
+        let rules = "/app/** @org/app";
+        for host in [
+            "github.com",
+            "GitHub.com",
+            "github.example.com",
+            "example.ghe.com",
+        ] {
+            assert_eq!(owners(rules, None, Some(host)), ["@org/app"], "{host}");
+        }
+        for host in ["gitlab.com", "git.example.com", "notgithub.com"] {
+            assert!(owners(rules, None, Some(host)).is_empty(), "{host}");
+        }
+        assert!(owners(rules, None, None).is_empty());
+
+        // A requested type wins over the host
+        let gitlab = Some(OwnersSource::GitLab);
+        assert!(owners(rules, gitlab, Some("github.com")).is_empty());
+
+        // The GitHub parser refuses this file, and the GitLab one reads it
+        let rules = "/app/ @org/app\n/a**b @org/b";
+        assert_eq!(owners(rules, None, Some("github.com")), ["@org/app"]);
+
+        fs::remove_dir_all(temp_dir).ok();
+    }
+
+    #[test]
     fn test_find_file_reports_an_unparseable_file() {
         let temp_dir =
             std::env::temp_dir().join(format!("codeowners-parse-test-{}", std::process::id()));
@@ -608,7 +689,7 @@ mod tests {
         };
 
         assert_eq!(
-            CodeOwners::find_file(&temp_dir, None, Some(OwnersSource::GitHub)),
+            CodeOwners::find_file(&temp_dir, None, Some(OwnersSource::GitHub), None),
             unparseable(
                 "CODEOWNERS",
                 "line 2: Pattern syntax error near position 5: recursive wildcards must form a \
@@ -619,7 +700,8 @@ mod tests {
             CodeOwners::find_file(
                 &temp_dir,
                 Some(Path::new("sections")),
-                Some(OwnersSource::GitLab)
+                Some(OwnersSource::GitLab),
+                None
             ),
             unparseable("sections", "line 3: missing section name")
         );

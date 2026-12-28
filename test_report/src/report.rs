@@ -253,24 +253,22 @@ impl MutTestReport {
             use_uncloned_repo,
         )
         .ok();
-        let codeowners = repo
-            .as_ref()
-            .map(|repo| Path::new(&repo.repo_root))
-            .and_then(|repo_root| {
-                let search = CodeOwners::find_file(
-                    repo_root,
-                    env::var(constants::TRUNK_CODEOWNERS_PATH_ENV)
-                        .ok()
-                        .as_ref()
-                        .map(Path::new),
-                    requested_codeowners_type().map(Into::into),
-                );
-                if let Some(warning) = search.warning() {
-                    // No logger is set up until publish, and it hides warnings
-                    eprintln!("Trunk: {warning}");
-                }
-                search.into_codeowners()
-            });
+        let codeowners = repo.as_ref().and_then(|repo| {
+            let search = CodeOwners::find_file(
+                &repo.repo_root,
+                env::var(constants::TRUNK_CODEOWNERS_PATH_ENV)
+                    .ok()
+                    .as_ref()
+                    .map(Path::new),
+                requested_codeowners_type().map(Into::into),
+                Some(&repo.repo.host),
+            );
+            if let Some(warning) = search.warning() {
+                // No logger is set up until publish, and it hides warnings
+                eprintln!("Trunk: {warning}");
+            }
+            search.into_codeowners()
+        });
         let quarantined_tests_disk_cache_ttl = Duration::from_secs(
             env::var(constants::TRUNK_QUARANTINED_TESTS_DISK_CACHE_TTL_SECS_ENV)
                 .ok()
