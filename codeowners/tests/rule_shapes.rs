@@ -45,13 +45,20 @@ fn both_formats_agree_on_common_rule_shapes() {
         ("/web/(core)/", &["web/(core)/(layout)/page.tsx"], &["web/page.tsx"]),
         ("/web/{id}/page.tsx", &["web/{id}/page.tsx"], &["web/id/page.tsx"]),
         ("/web/@modal/a,b.tsx", &["web/@modal/a,b.tsx"], &["web/modal/a,b.tsx"]),
-        // Escaped wildcards
+        // Escaped characters
         (r"/web/\[id\]/page.tsx", &["web/[id]/page.tsx"], &["web/i/page.tsx", "web/page.tsx"]),
         (r"/web/\[id\]/", &["web/[id]/a/page.tsx"], &["web/i/page.tsx", "web/id/page.tsx"]),
         (r"/web/\[id\]/**/*.tsx", &["web/[id]/a/page.tsx"], &["web/[id]/a/page.ts"]),
         (r"/web/\[org\]/\[...slug\]/**/**", &["web/[org]/[...slug]/page.tsx"], &["web/[org]/page.tsx"]),
         (r"web/\[id\]/", &["web/[id]/a.tsx", "packs/a/web/[id]/b/c.tsx"], &["web/id/a.tsx"]),
         (r"/web/\*.md", &["web/*.md"], &["web/a.md"]),
+        (r"/web/\?.md", &["web/?.md"], &["web/a.md"]),
+        (r"/web/\\.md", &[r"web/\.md"], &["web/a.md"]),
+        (r"/web/\!a.md", &["web/!a.md"], &["web/a.md"]),
+        (r"/web/\#a.md", &["web/#a.md"], &["web/a.md"]),
+        (r"/release\ notes/", &["release notes/a.md", "release notes/a/b.md"], &["release/a.md", "notes/a.md"]),
+        (r"/docs/user\ guide*.md", &["docs/user guide 1.md"], &["docs/user.md", "docs/guide.md"]),
+        (r"user\ guide.md", &["user guide.md", "docs/user guide.md"], &["guide.md"]),
     ];
 
     for source in [OwnersSource::GitHub, OwnersSource::GitLab] {
@@ -87,6 +94,20 @@ fn a_later_rule_without_owners_removes_them() {
             ["@org/kept"]
         );
     }
+}
+
+/// GitHub documents that this escape does not work there.
+#[test]
+fn an_escaped_pound_sign_starts_a_pattern_only_on_gitlab() {
+    let rules = "* @org/all\n\\#a.md @org/team";
+    assert_eq!(
+        owners_of(rules, OwnersSource::GitLab, "#a.md"),
+        ["@org/team"]
+    );
+    assert_eq!(
+        owners_of(rules, OwnersSource::GitHub, "#a.md"),
+        ["@org/all"]
+    );
 }
 
 /// GitLab needs the trailing slash to own what a directory holds. GitHub does not.

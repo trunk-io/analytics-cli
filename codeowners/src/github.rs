@@ -179,18 +179,22 @@ impl FromReader for GitHubOwners {
             /* trunk-ignore(clippy/lines_filter_map_ok) */
             .enumerate()
             .filter_map(|(index, line)| Some((index + 1, line.ok()?)))
-            .filter(|(_, line)| !line.is_empty() && !line.starts_with('#'))
+            // GitHub documents that `\#` does not escape a pattern that starts with `#`
+            .filter(|(_, line)| !line.starts_with('#') && !line.starts_with(r"\#"))
             .try_fold(
                 Vec::new(),
                 |mut paths, (line_number, line)| -> anyhow::Result<_> {
-                    let mut elements = line.split_whitespace();
-                    if let Some(path) = elements.next() {
-                        let owners = elements.fold(Vec::new(), |mut result, owner| {
-                            if let Ok(owner) = owner.parse() {
-                                result.push(owner)
-                            }
-                            result
-                        });
+                    let (path, owners) = split_rule(&line);
+                    if !path.is_empty() {
+                        let owners =
+                            owners
+                                .split_whitespace()
+                                .fold(Vec::new(), |mut result, owner| {
+                                    if let Ok(owner) = owner.parse() {
+                                        result.push(owner)
+                                    }
+                                    result
+                                });
                         let pattern = pattern(path)
                             .map_err(|error| anyhow::anyhow!("line {line_number}: {error}"))?;
                         paths.push((pattern, owners))
@@ -273,6 +277,18 @@ impl PatternWithFallback {
         let base = self.base.as_str();
         self.fallback.is_none() && (base == "*" || base.ends_with("/*"))
     }
+}
+
+/// Splits a rule into its path and its owners. A backslash keeps the space after it in the path.
+fn split_rule(line: &str) -> (&str, &str) {
+    let line = line.trim_start();
+    let mut escaped = false;
+    let path_end = line.find(|c: char| {
+        let ends_path = c.is_whitespace() && !escaped;
+        escaped = c == '\\' && !escaped;
+        ends_path
+    });
+    line.split_at(path_end.unwrap_or(line.len()))
 }
 
 fn pattern(path: &str) -> anyhow::Result<PatternWithFallback> {

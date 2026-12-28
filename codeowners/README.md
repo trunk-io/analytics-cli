@@ -17,7 +17,7 @@ The GitHub parser supports the standard GitHub CODEOWNERS format, which includes
 - Pattern matching using glob syntax
 - Owner specifications in the form of `@username`, `@org/team`, or email addresses
 - Comments (lines starting with `#`)
-- Escaped wildcards in a path (e.g., `/app/\[id\]/page.tsx` for a file in a directory named `[id]`)
+- Escaped spaces and wildcards in a path (e.g., `/release\ notes/`, or `/app/\[id\]/page.tsx` for a file in a directory named `[id]`)
 - Pattern precedence rules (last matching pattern wins)
 
 ### GitLab Support
@@ -28,7 +28,7 @@ The GitLab parser supports GitLab's CODEOWNERS format, which is a superset of Gi
 - **Sections**: GitLab allows organizing CODEOWNERS rules into named sections (e.g., `[Documentation]`, `[Database]`)
 - Section-level default owners
 - More flexible path matching rules
-- Support for escaped characters (e.g., `\#` for files with `#` in the name)
+- An escaped `#` at the start of a pattern (e.g., `\#notes.md` for a file named `#notes.md`)
 
 The parser automatically detects and handles these GitLab-specific features while maintaining compatibility with GitHub-style CODEOWNERS files.
 
