@@ -4,7 +4,7 @@ use fancy_regex::Regex;
 use indexmap::IndexMap;
 use lazy_static::lazy_static;
 
-use super::{rule_matcher::RuleMatcher, Entry, Error, Section, SectionParser};
+use super::{Entry, Error, Section, SectionParser, rule_matcher::RuleMatcher};
 use crate::gitlab::{ErrorType, ReferenceExtractor};
 
 pub type ParsedData = IndexMap<String, IndexMap<String, Entry>>;
@@ -302,7 +302,7 @@ mod tests {
 
     mod parsed_data {
         mod when_codeowners_file_contains_no_sections {
-            use crate::gitlab::file::tests::{owner_line, FILE};
+            use crate::gitlab::file::tests::{FILE, owner_line};
 
             #[test]
             fn parses_all_the_required_lines() {
@@ -339,11 +339,11 @@ mod tests {
 
         mod when_handling_a_sectional_codeowners_file {
             use crate::gitlab::{
+                Section,
                 file::tests::{
                     FILE, FILE_MIXED_CASE_SECTIONAL_CODEOWNERS_EXAMPLE,
                     FILE_SECTIONAL_CODEOWNERS_EXAMPLE,
                 },
-                Section,
             };
 
             mod creates_expected_parsed_sectional_results {
@@ -613,7 +613,7 @@ mod tests {
     }
 
     mod empty {
-        use crate::gitlab::{file::tests::FILE, File};
+        use crate::gitlab::{File, file::tests::FILE};
 
         #[test]
         fn is_not_empty() {

@@ -1,5 +1,5 @@
 use const_format::concatcp;
-use fancy_regex::{escape, Regex};
+use fancy_regex::{Regex, escape};
 use lazy_static::lazy_static;
 
 /// Reference: https://gitlab.com/gitlab-org/gitlab/-/blob/df0d6654bb540cf7321e297554acd8adb3e2e3a4/app/models/user.rb#L1025

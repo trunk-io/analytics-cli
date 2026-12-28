@@ -63,7 +63,7 @@ impl Rule {
 
 #[cfg(test)]
 mod tests {
-    use rand::{rngs::StdRng, seq::SliceRandom, Rng, SeedableRng};
+    use rand::{Rng, SeedableRng, rngs::StdRng, seq::SliceRandom};
 
     use super::*;
 
@@ -86,7 +86,7 @@ mod tests {
         for _ in 0..20_000 {
             let patterns: Vec<String> = (0..6)
                 .map(|_| {
-                    let root = if rng.gen() { "/" } else { "/**/" };
+                    let root = if rng.gen_bool(0.5) { "/" } else { "/**/" };
                     format!("{root}{}", random_text(&mut rng, PATTERN_PIECES))
                 })
                 .collect();

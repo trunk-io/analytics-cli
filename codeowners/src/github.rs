@@ -16,8 +16,8 @@ use pyo3_stub_gen::derive::{gen_stub_pyclass, gen_stub_pymethods};
 use regex::Regex;
 
 use crate::{
-    pattern_index::{Case, PatternIndex},
     FromPath, FromReader, OwnersOfPath,
+    pattern_index::{Case, PatternIndex},
 };
 
 /// Various types of owners
@@ -106,9 +106,8 @@ impl OwnersOfPath for GitHubOwners {
 
         self.index
             .candidates(
-                [Some(&path_str), relative_path.as_ref()]
-                    .into_iter()
-                    .flatten()
+                std::iter::once(&path_str)
+                    .chain(&relative_path)
                     .map(AsRef::as_ref),
             )
             .into_iter()
@@ -300,7 +299,7 @@ fn pattern(path: &str) -> anyhow::Result<PatternWithFallback> {
 
 #[cfg(test)]
 mod tests {
-    use rand::{rngs::StdRng, seq::SliceRandom, Rng, SeedableRng};
+    use rand::{Rng, SeedableRng, rngs::StdRng, seq::SliceRandom};
 
     use super::*;
     const EXAMPLE: &[u8] = include_bytes!("../test_fixtures/github/codeowners_example");
