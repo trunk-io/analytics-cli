@@ -15,7 +15,7 @@ use bundle::{
     FileSet, FileSetBuilder, FileSetType, INTERNAL_BIN_FILENAME, META_VERSION,
     QuarantineBulkTestStatus, QuarantineResolutionMode, TestCollectionProps, bin_parse,
 };
-use codeowners::{CodeOwners, OwnersSource};
+use codeowners::CodeOwners;
 use constants::{ENVS_TO_GET, TRUNK_API_TOKEN_ENV, TRUNK_ENVS_TO_CAPTURE, TRUNK_PR_NUMBER_ENV};
 use context::{
     bazel_bep::{
@@ -238,19 +238,17 @@ pub fn gather_initial_test_context(
     })
 }
 
-pub fn gather_post_test_context<U: AsRef<Path>>(
+pub fn gather_post_test_context(
     meta: &mut BundleMeta,
     junit_path_wrappers: Vec<JunitReportFileWithTestRunnerReport>,
-    codeowners_path: &Option<U>,
-    codeowners_type: Option<OwnersSource>,
+    codeowners: Option<CodeOwners>,
     allow_empty_test_results: bool,
     test_run_result: &Option<TestRunResult>,
 ) -> anyhow::Result<FileSetBuilder> {
-    let mut file_set_builder = FileSetBuilder::build_file_sets(
+    let file_set_builder = FileSetBuilder::build_file_sets(
         &meta.base_props.repo.repo_root,
         &junit_path_wrappers,
-        codeowners_path,
-        codeowners_type,
+        codeowners.as_ref(),
         test_run_result.as_ref().and_then(|r| r.exec_start),
     )?;
 
@@ -289,7 +287,7 @@ pub fn gather_post_test_context<U: AsRef<Path>>(
         num_tests: parse_num_tests(file_set_builder.file_sets()),
     };
     meta.base_props.file_sets = file_set_builder.file_sets().to_vec();
-    meta.base_props.codeowners = file_set_builder.take_codeowners();
+    meta.base_props.codeowners = codeowners;
     meta.base_props.test_command = test_run_result.as_ref().map(|r| r.command.clone());
 
     Ok(file_set_builder)

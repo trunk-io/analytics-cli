@@ -106,10 +106,10 @@ impl<'a> SectionParser<'a> {
     }
 
     fn find_section_name<T: AsRef<str>>(&self, name: T) -> String {
-        if let Some(last_key) = self.sectional_data.keys().last() {
-            if last_key == Section::DEFAULT {
-                return String::from(name.as_ref());
-            }
+        if let Some(last_key) = self.sectional_data.keys().last()
+            && last_key == Section::DEFAULT
+        {
+            return String::from(name.as_ref());
         }
 
         self.sectional_data
@@ -140,7 +140,7 @@ mod tests {
     }
 
     mod execute {
-        use crate::gitlab::{section_parser::tests::SECTION, SectionParser};
+        use crate::gitlab::{SectionParser, section_parser::tests::SECTION};
 
         #[test]
         fn when_line_is_not_a_section_header() {
@@ -336,7 +336,7 @@ mod tests {
         }
 
         mod when_section_header_is_invalid {
-            use crate::gitlab::{section_parser::tests::SECTION, ErrorType, SectionParser};
+            use crate::gitlab::{ErrorType, SectionParser, section_parser::tests::SECTION};
 
             #[test]
             fn validates_section_correctness() {

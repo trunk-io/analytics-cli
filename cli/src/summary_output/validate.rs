@@ -77,6 +77,12 @@ impl ValidateReport {
             .bep_result
             .iter()
             .flat_map(|bep_result| bep_result.errors.iter().map(Notice::bep_parse_error))
+            .chain(
+                result
+                    .codeowners_warning
+                    .iter()
+                    .map(Notice::codeowners_warning),
+            )
             .collect();
 
         Self {
