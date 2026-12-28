@@ -96,6 +96,15 @@ fn a_later_rule_without_owners_removes_them() {
     }
 }
 
+#[test]
+fn a_repeated_pattern_counts_from_its_last_rule() {
+    let rules = "/app/ @org/first\n/app/a.rb @org/file\n/app/ @org/last\n";
+    for source in [OwnersSource::GitHub, OwnersSource::GitLab] {
+        assert_eq!(owners_of(rules, source, "app/a.rb"), ["@org/last"]);
+        assert_eq!(owners_of(rules, source, "app/b.rb"), ["@org/last"]);
+    }
+}
+
 /// GitHub documents that this escape does not work there.
 #[test]
 fn an_escaped_pound_sign_starts_a_pattern_only_on_gitlab() {

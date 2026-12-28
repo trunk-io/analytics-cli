@@ -208,7 +208,10 @@ impl File {
             self.add_error(ErrorType::MissingEntryOwner, line_number);
         }
 
-        parsed.entry(section.name.clone()).or_default().insert(
+        let entries = parsed.entry(section.name.clone()).or_default();
+        // `insert` alone keeps the position of an earlier rule with this pattern
+        entries.shift_remove(&normalized_pattern);
+        entries.insert(
             normalized_pattern,
             Entry::new(
                 pattern,
