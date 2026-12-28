@@ -16,7 +16,7 @@ use api::{
 use bundle::BundleMetaDebugProps;
 use bundle::Test;
 use chrono::prelude::*;
-use codeowners::CodeOwners;
+use codeowners::{CodeOwners, OwnersByFile};
 use context::repo::{BundleRepo, RepoUrlParts};
 #[cfg(feature = "ruby")]
 use magnus::{Module, Object, value::ReprValue};
@@ -108,27 +108,9 @@ pub struct TestReport {
     quarantine_lookup_source: Option<QuarantineLookupSource>,
     quarantine_lookup_error: Option<String>,
     quarantined_tests_disk_cache_ttl: Duration,
-    codeowners: Option<CodeOwners>,
-    owners_by_file: HashMap<String, Vec<CodeOwner>>,
+    owners_by_file: Option<OwnersByFile<CodeOwners>>,
     variant: Option<String>,
     repo: Option<BundleRepo>,
-}
-
-impl TestReport {
-    fn owners_of(&mut self, file: &String) -> Vec<CodeOwner> {
-        let Some(codeowners) = self.codeowners.as_ref() else {
-            return Vec::new();
-        };
-        if let Some(owners) = self.owners_by_file.get(file) {
-            return owners.clone();
-        }
-        let owners: Vec<CodeOwner> = codeowners::flatten_code_owners(codeowners, file)
-            .into_iter()
-            .map(|name| CodeOwner { name })
-            .collect();
-        self.owners_by_file.insert(file.clone(), owners.clone());
-        owners
-    }
 }
 
 #[cfg_attr(feature = "wasm", wasm_bindgen(getter_with_clone))]
@@ -300,8 +282,7 @@ impl MutTestReport {
             quarantine_lookup_source: None,
             quarantine_lookup_error: None,
             quarantined_tests_disk_cache_ttl,
-            codeowners,
-            owners_by_file: HashMap::new(),
+            owners_by_file: codeowners.map(OwnersByFile::new),
             repo,
             variant: variant.clone(),
         }))
@@ -1006,9 +987,15 @@ impl MutTestReport {
         }
         test.name = name;
         test.classname = classname;
-        test.file = file.clone();
-        if !test.file.is_empty() {
-            test.codeowners = self.0.borrow_mut().owners_of(&file);
+        test.file = file;
+        if !test.file.is_empty()
+            && let Some(owners_by_file) = self.0.borrow_mut().owners_by_file.as_mut()
+        {
+            test.codeowners = owners_by_file
+                .of(&test.file)
+                .iter()
+                .map(|name| CodeOwner { name: name.clone() })
+                .collect();
         }
         test.parent_name = parent_name;
         if let Some(line) = line {
@@ -1123,30 +1110,6 @@ pub fn ruby_init(ruby: &magnus::Ruby, namespace: magnus::RModule) -> Result<(), 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn owners_of_matches_each_file_once() {
-        let report = MutTestReport::new("test".into(), "test".into(), None);
-        let mut report = report.0.borrow_mut();
-        report.codeowners = Some(CodeOwners::parse(
-            b"a.rb @a\nb.rb @b".to_vec(),
-            &codeowners::OwnersSource::GitLab,
-        ));
-        let owner = |name: &str| vec![CodeOwner { name: name.into() }];
-        let (a, b, unowned) = ("a.rb".to_string(), "b.rb".to_string(), "c.rb".to_string());
-
-        assert_eq!(report.owners_of(&a), owner("@a"));
-        assert_eq!(report.owners_of(&b), owner("@b"));
-        assert_eq!(report.owners_of(&unowned), vec![]);
-
-        report.codeowners = Some(CodeOwners::parse(
-            b"* @changed".to_vec(),
-            &codeowners::OwnersSource::GitLab,
-        ));
-        assert_eq!(report.owners_of(&a), owner("@a"));
-        assert_eq!(report.owners_of(&unowned), vec![]);
-        assert_eq!(report.owners_of(&"d.rb".to_string()), owner("@changed"));
-    }
 
     #[test]
     fn timestamp_from_epoch_secs_keeps_the_fraction() {

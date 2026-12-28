@@ -97,7 +97,7 @@ pub struct CodeOwnersFile {
     pub owners_source: OwnersSource,
 }
 
-pub fn flatten_code_owners(codeowners: &CodeOwners, file: &String) -> Vec<String> {
+pub fn flatten_code_owners(codeowners: &CodeOwners, file: &str) -> Vec<String> {
     match codeowners.owners.as_ref() {
         Some(Owners::GitHubOwners(owners)) => {
             let owners = owners.of(file).unwrap_or_default();
@@ -529,20 +529,20 @@ mod tests {
             CodeOwners::find_file(&temp_dir, &Some(Path::new(".")), Some(OwnersSource::GitLab))
                 .into_codeowners()
                 .unwrap();
-        let gitlab_owners = flatten_code_owners(&parsed_gitlab, &"README.md".to_string());
+        let gitlab_owners = flatten_code_owners(&parsed_gitlab, "README.md");
         assert_eq!(gitlab_owners, vec!["@gitlab-owner".to_string()]);
 
         let parsed_github =
             CodeOwners::find_file(&temp_dir, &Some(Path::new(".")), Some(OwnersSource::GitHub))
                 .into_codeowners()
                 .unwrap();
-        let github_owners = flatten_code_owners(&parsed_github, &"README.md".to_string());
+        let github_owners = flatten_code_owners(&parsed_github, "README.md");
         assert!(github_owners.is_empty());
 
         let parsed_default = CodeOwners::find_file(&temp_dir, &Some(Path::new(".")), None)
             .into_codeowners()
             .unwrap();
-        let default_owners = flatten_code_owners(&parsed_default, &"README.md".to_string());
+        let default_owners = flatten_code_owners(&parsed_default, "README.md");
         assert_eq!(default_owners, vec!["@gitlab-owner".to_string()]);
 
         fs::remove_dir_all(temp_dir).ok();

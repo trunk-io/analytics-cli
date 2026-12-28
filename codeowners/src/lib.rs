@@ -1,6 +1,7 @@
 mod codeowners;
 mod github;
 mod gitlab;
+mod owners_by_file;
 mod pattern_index;
 mod traits;
 
@@ -11,4 +12,5 @@ pub use codeowners::{
 };
 pub use github::{BindingsGitHubOwners, GitHubOwner, GitHubOwners};
 pub use gitlab::{BindingsGitLabOwners, GitLabOwner, GitLabOwners};
+pub use owners_by_file::OwnersByFile;
 pub use traits::{FromPath, FromReader, OwnersOfPath};
