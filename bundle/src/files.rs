@@ -7,7 +7,7 @@ use std::{
 };
 
 use chrono::{DateTime, Utc, serde::ts_milliseconds};
-use codeowners::{CodeOwners, Owners, OwnersOfPath, OwnersSource};
+use codeowners::{CodeOwners, Owners, OwnersOfPath};
 use constants::ALLOW_LIST;
 use context::junit::junit_path::{
     JunitReportFileWithTestRunnerReport, TestRunnerReport, TestRunnerReportStatus,
@@ -63,20 +63,16 @@ impl RepoRoot {
 pub struct FileSetBuilder {
     count: usize,
     file_sets: Vec<FileSet>,
-    codeowners: Option<CodeOwners>,
 }
 
 impl FileSetBuilder {
-    pub fn build_file_sets<T: AsRef<str>, U: AsRef<Path>>(
+    pub fn build_file_sets<T: AsRef<str>>(
         repo_root: T,
         junit_paths: &[JunitReportFileWithTestRunnerReport],
-        codeowners_path: &Option<U>,
-        codeowners_type: Option<OwnersSource>,
+        codeowners: Option<&CodeOwners>,
         exec_start: Option<SystemTime>,
     ) -> anyhow::Result<Self> {
         let repo_root = repo_root.as_ref();
-
-        let codeowners = CodeOwners::find_file(repo_root, codeowners_path, codeowners_type);
 
         let file_set_builder =
             Self::file_sets_from_glob(repo_root, junit_paths, codeowners, exec_start)?;
@@ -105,7 +101,7 @@ impl FileSetBuilder {
             return Self::file_sets_from_glob(
                 repo_root,
                 junit_paths_with_glob.as_slice(),
-                file_set_builder.codeowners,
+                codeowners,
                 exec_start,
             );
         }
@@ -128,7 +124,7 @@ impl FileSetBuilder {
     fn file_sets_from_glob(
         repo_root: &str,
         junit_paths: &[JunitReportFileWithTestRunnerReport],
-        codeowners: Option<CodeOwners>,
+        codeowners: Option<&CodeOwners>,
         exec_start: Option<SystemTime>,
     ) -> anyhow::Result<Self> {
         let repo_root = RepoRoot::canonical(repo_root);
@@ -146,7 +142,7 @@ impl FileSetBuilder {
                     index,
                     &repo_root,
                     junit_wrapper,
-                    &codeowners,
+                    codeowners,
                     exec_start,
                 )?;
                 file_sets.push(FileSet::new(
@@ -159,11 +155,7 @@ impl FileSetBuilder {
             },
         )?;
 
-        Ok(Self {
-            count,
-            file_sets,
-            codeowners,
-        })
+        Ok(Self { count, file_sets })
     }
 
     /// Expands every glob and returns the files each one owns, keyed by canonical
@@ -215,7 +207,7 @@ impl FileSetBuilder {
         start_index: usize,
         repo_root: &RepoRoot,
         junit_wrapper: &JunitReportFileWithTestRunnerReport,
-        codeowners: &Option<CodeOwners>,
+        codeowners: Option<&CodeOwners>,
         exec_start: Option<SystemTime>,
     ) -> anyhow::Result<(usize, Vec<BundledFile>)> {
         paths.iter().try_fold(
@@ -256,14 +248,6 @@ impl FileSetBuilder {
 
     pub fn file_sets(&self) -> &[FileSet] {
         &self.file_sets
-    }
-
-    pub fn codeowners(&self) -> &Option<CodeOwners> {
-        &self.codeowners
-    }
-
-    pub fn take_codeowners(&mut self) -> Option<CodeOwners> {
-        self.codeowners.take()
     }
 
     pub fn no_files_found(&self) -> bool {
@@ -428,7 +412,7 @@ impl BundledFile {
         file_index: usize,
         repo_root: T,
         glob_path: U,
-        codeowners: &Option<CodeOwners>,
+        codeowners: Option<&CodeOwners>,
         start: Option<SystemTime>,
     ) -> anyhow::Result<Option<Self>> {
         let original_path_abs = path
@@ -469,7 +453,6 @@ impl BundledFile {
         // CODEOWNERS patterns are relative to the repo root (e.g., `/src/components`),
         // so we must pass the relative path for correct matching.
         let owners = codeowners
-            .as_ref()
             .and_then(|codeowners| codeowners.owners.as_ref())
             .and_then(|codeowners_owners| match codeowners_owners {
                 Owners::GitHubOwners(gho) => gho

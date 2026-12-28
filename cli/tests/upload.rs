@@ -3977,6 +3977,24 @@ async fn upload_writes_summary_to_stdout_and_notices_to_stderr() {
         .stdout(predicate::str::contains("BEP file had a parse error").not());
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn upload_warns_when_the_codeowners_path_names_no_file() {
+    let temp_dir = tempdir().unwrap();
+    generate_mock_git_repo(&temp_dir);
+    generate_mock_valid_junit_xmls(&temp_dir);
+    generate_mock_codeowners(&temp_dir);
+
+    let state = MockServerBuilder::new().spawn_mock_server().await;
+
+    CommandBuilder::upload(temp_dir.path(), state.host.clone())
+        .command()
+        .args(["--codeowners-path", "missing"])
+        .assert()
+        .stderr(predicate::str::contains(
+            "⚠️  No CODEOWNERS file found at `missing`, using `",
+        ));
+}
+
 const FLAGS_REMOVED_IN_1_0_0: [&[&str]; 6] = [
     &["--team", "some-team"],
     &["--print-files", "true"],

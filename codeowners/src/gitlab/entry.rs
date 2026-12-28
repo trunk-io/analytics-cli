@@ -181,11 +181,13 @@ mod tests {
 
         #[test]
         fn raises_an_error_if_no_users_have_been_added() {
-            assert!(ENTRY
-                .users()
-                .unwrap_err()
-                .to_string()
-                .contains("not loaded"));
+            assert!(
+                ENTRY
+                    .users()
+                    .unwrap_err()
+                    .to_string()
+                    .contains("not loaded")
+            );
         }
 
         #[test]
@@ -212,11 +214,13 @@ mod tests {
             let group = String::from("@group");
             entry.add_matching_groups_from(vec![group]);
 
-            assert!(ENTRY
-                .users()
-                .unwrap_err()
-                .to_string()
-                .contains("not loaded"));
+            assert!(
+                ENTRY
+                    .users()
+                    .unwrap_err()
+                    .to_string()
+                    .contains("not loaded")
+            );
         }
     }
 
@@ -227,11 +231,13 @@ mod tests {
 
         #[test]
         fn raises_an_error_if_no_groups_have_been_added() {
-            assert!(ENTRY
-                .groups()
-                .unwrap_err()
-                .to_string()
-                .contains("not loaded"));
+            assert!(
+                ENTRY
+                    .groups()
+                    .unwrap_err()
+                    .to_string()
+                    .contains("not loaded")
+            );
         }
 
         #[test]

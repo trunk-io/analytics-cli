@@ -21,7 +21,7 @@
 #   TRUNK_PR_NUMBER - PR number, if uploading from a PR (normally inferred from CI environment variables)
 #
 # Optional environment variables for configuration:
-#   TRUNK_CODEOWNERS_PATH - Path to CODEOWNERS file
+#   TRUNK_CODEOWNERS_PATH - Path to a CODEOWNERS file, or to the directory that holds it
 #   TRUNK_VARIANT - Variant name for test results (e.g., 'linux', 'pr-123')
 #   TRUNK_DISABLE_QUARANTINING - Set to 'true' to disable quarantining
 #   TRUNK_ALLOW_EMPTY_TEST_RESULTS - Set to 'true' to allow empty results
