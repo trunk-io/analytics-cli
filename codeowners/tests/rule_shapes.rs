@@ -27,6 +27,7 @@ fn both_formats_agree_on_common_rule_shapes() {
         ("/app/user*.rb", &["app/user.rb", "app/users.rb"], &["app/user/a.rb", "app/a.rb"]),
         // A directory and everything below it
         ("/app/", &["app/a.rb", "app/a/b/c.rb"], &["app.rb", "lib/app/a.rb"]),
+        // Not standard for GitLab, see `SectionRules::last_match`
         ("/app/**", &["app/a.rb", "app/a/b/c.rb"], &["lib/app/a.rb"]),
         ("/app/**/", &["app/a.rb", "app/a/b/c.rb"], &["lib/a.rb"]),
         ("/app/**/*", &["app/a.rb", "app/a/b/c.rb"], &["lib/a.rb"]),

@@ -28,7 +28,7 @@ The GitLab parser supports GitLab's CODEOWNERS format, which is a superset of Gi
 - **Sections**: GitLab allows organizing CODEOWNERS rules into named sections (e.g., `[Documentation]`, `[Database]`)
 - Section-level default owners
 - More flexible path matching rules
-- `/app/**` matches everything below `/app/`, as on GitHub. GitLab itself matches only the files directly in it, but repositories on GitHub are often read with this parser, because it is the default.
+- **Not standard GitLab:** `/app/**` matches everything below `/app/`, as on GitHub. GitLab matches only the files directly in it. The parser does this only because it is also the default for repositories on GitHub.
 - An escaped `#` at the start of a pattern (e.g., `\#notes.md` for a file named `#notes.md`)
 
 The parser automatically detects and handles these GitLab-specific features while maintaining compatibility with GitHub-style CODEOWNERS files.

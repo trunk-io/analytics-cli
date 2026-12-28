@@ -45,6 +45,17 @@ impl SectionRules {
         self.entries.values().all(|entry| entry.optional)
     }
 
+    /// The last entry whose pattern matches `path`.
+    ///
+    /// **This is not standard GitLab behavior for a pattern that ends in `/**`.** GitLab matches
+    /// with Ruby's `File.fnmatch`, where `/app/**` matches only the files directly in `/app/`.
+    /// `glob` also matches everything below it, as GitHub does.
+    ///
+    /// We keep that only because of our own setup: when the user names no format, this parser reads
+    /// the file first, even for a repository on GitHub. It is not a reason to add other GitHub
+    /// behavior here.
+    // TODO(TRUNK-13783): When we know that a file is in GitLab's format, such as when the user sets
+    // `TRUNK_CODEOWNERS_TYPE` to `gitlab`, use GitLab's standard behavior instead
     pub fn last_match(&self, path: &str) -> Option<&Entry> {
         self.index
             .candidates([path])

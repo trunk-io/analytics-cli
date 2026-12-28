@@ -363,6 +363,8 @@ fn read_owners(path: &Path, owners_source: Option<OwnersSource>) -> Result<Owner
     match owners_source {
         Some(OwnersSource::GitHub) => parse_github(&mut file),
         Some(OwnersSource::GitLab) => parse_gitlab(&mut file),
+        // Files on GitHub are read as GitLab's too, so that parser has one rule that is not standard
+        // for GitLab: see `SectionRules::last_match`
         Some(OwnersSource::Unknown) | None => parse_gitlab(&mut file).or_else(|_| {
             file.rewind()?;
             parse_github(&mut file)
