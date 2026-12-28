@@ -1,22 +1,20 @@
-use std::{collections::HashMap, io::BufRead, path::PathBuf, sync::OnceLock};
+use std::{collections::HashMap, io::BufRead, path::PathBuf};
 
 use fancy_regex::Regex;
 use indexmap::IndexMap;
 use lazy_static::lazy_static;
 
-use super::{Entry, Error, Section, SectionParser, rule_matcher::RuleMatcher};
+use super::{Entry, Error, Section, SectionParser, section_rules::SectionRules};
 use crate::gitlab::{ErrorType, ReferenceExtractor};
 
 pub type ParsedData = IndexMap<String, IndexMap<String, Entry>>;
 
 /// Reference: https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/lib/gitlab/code_owners/file.rb
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct File {
     path: PathBuf,
     errors: Vec<Error>,
-    parsed_data: ParsedData,
-    // Built from `parsed_data` by the first lookup, one per section
-    rule_matchers: OnceLock<Vec<RuleMatcher>>,
+    sections: IndexMap<String, SectionRules>,
 }
 
 /// Tells which owner lists hold a valid reference, checking each distinct list once. Large files
@@ -40,16 +38,6 @@ impl OwnerReferences {
     }
 }
 
-impl PartialEq for File {
-    fn eq(&self, other: &Self) -> bool {
-        self.path == other.path
-            && self.errors == other.errors
-            && self.parsed_data == other.parsed_data
-    }
-}
-
-impl Eq for File {}
-
 impl File {
     pub fn new<B: BufRead>(buf_read: B, path: Option<PathBuf>) -> Self {
         let mut file = Self {
@@ -58,7 +46,11 @@ impl File {
             ..Default::default()
         };
 
-        file.parsed_data = file.get_parsed_data(buf_read);
+        file.sections = file
+            .get_parsed_data(buf_read)
+            .into_iter()
+            .map(|(name, entries)| (name, SectionRules::new(entries)))
+            .collect();
 
         file
     }
@@ -66,13 +58,16 @@ impl File {
     // NOTE: Allow reference implementation methods for double-checking
     #[allow(dead_code)]
     pub fn parsed_data(&self) -> ParsedData {
-        self.parsed_data.clone()
+        self.sections
+            .iter()
+            .map(|(name, rules)| (name.clone(), rules.entries().clone()))
+            .collect()
     }
 
     // NOTE: Allow reference implementation methods for double-checking
     #[allow(dead_code)]
     pub fn empty(&self) -> bool {
-        self.parsed_data.values().all(|v| v.is_empty())
+        self.sections.values().all(SectionRules::is_empty)
     }
 
     // NOTE: Allow reference implementation methods for double-checking
@@ -84,16 +79,15 @@ impl File {
     // NOTE: Allow reference implementation methods for double-checking
     #[allow(dead_code)]
     pub fn sections(&self) -> Vec<String> {
-        self.parsed_data.keys().cloned().collect()
+        self.sections.keys().cloned().collect()
     }
 
     // NOTE: Allow reference implementation methods for double-checking
     #[allow(dead_code)]
     pub fn optional_section(&self, section: String) -> bool {
-        self.parsed_data
+        self.sections
             .get(&section)
-            .map(|patterns| patterns.values().all(|entry| entry.optional))
-            .unwrap_or_default()
+            .is_some_and(SectionRules::is_optional)
     }
 
     pub fn entries_for_path(&self, path: String) -> Vec<Entry> {
@@ -111,19 +105,9 @@ impl File {
         } else {
             format!("/{path}")
         };
-        let rule_matchers = self.rule_matchers.get_or_init(|| {
-            self.parsed_data
-                .values()
-                .map(|section_entries| RuleMatcher::new(section_entries.keys()))
-                .collect()
-        });
-        self.parsed_data
+        self.sections
             .values()
-            .zip(rule_matchers)
-            .filter_map(|(section_entries, rule_matcher)| {
-                let (_, entry) = section_entries.get_index(rule_matcher.last_match(&path)?)?;
-                Some(entry.clone())
-            })
+            .filter_map(|rules| rules.last_match(&path).cloned())
             .collect()
     }
 

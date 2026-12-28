@@ -2,7 +2,7 @@ mod entry;
 mod error;
 mod file;
 mod reference_extractor;
-mod rule_matcher;
+mod section_rules;
 mod section;
 mod section_parser;
 pub mod user;
