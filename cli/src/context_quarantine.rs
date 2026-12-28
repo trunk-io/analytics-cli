@@ -225,16 +225,16 @@ impl FailedTestsExtractor {
                             );
                             continue;
                         }
-                        let test_result = bin_parse(buffer.as_slice());
-                        if let Ok(test_result) = test_result {
-                            test_result
-                        } else {
-                            tracing::warn!(
-                                "Failed to decode file {:?} for reading: {}",
-                                base_file.original_path,
-                                test_result.unwrap_err()
-                            );
-                            continue;
+                        match bin_parse(buffer.as_slice()) {
+                            Ok(test_result) => test_result,
+                            Err(err) => {
+                                tracing::warn!(
+                                    "Failed to decode file {:?} for reading: {}",
+                                    base_file.original_path,
+                                    err
+                                );
+                                continue;
+                            }
                         }
                     }
                 };

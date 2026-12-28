@@ -391,8 +391,7 @@ impl RepoUrlParts {
         let re1 = Regex::new(r"^(ssh|git|http|https|ftp|ftps)://([^/]*?@)?([^/]*)/(.+)/([^/]+)")?;
         let re2 = Regex::new(r"^([^/]*?@)([^/]*):(.+)/([^/]+)")?;
 
-        let parts = if re1.is_match(url) {
-            let caps = re1.captures(url).expect("failed to parse url");
+        let parts = if let Some(caps) = re1.captures(url) {
             if caps.len() != 6 {
                 return Err(anyhow::anyhow!(
                     "Invalid repo url format. Expected 6 parts: {:?} (url: {})",
@@ -404,8 +403,7 @@ impl RepoUrlParts {
             let owner = caps.get(4).map(|m| m.as_str()).unwrap_or("");
             let name = caps.get(5).map(|m| m.as_str()).unwrap_or("");
             (domain, owner, name)
-        } else if re2.is_match(url) {
-            let caps = re2.captures(url).expect("failed to parse url");
+        } else if let Some(caps) = re2.captures(url) {
             if caps.len() != 5 {
                 return Err(anyhow::anyhow!(
                     "Invalid repo url format. Expected 6 parts: {:?} (url: {})",
