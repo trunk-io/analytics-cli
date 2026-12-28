@@ -52,10 +52,8 @@ impl SectionRules {
     /// `glob` also matches everything below it, as GitHub does.
     ///
     /// We keep that only because of our own setup: when the user names no format, this parser reads
-    /// the file first, even for a repository on GitHub. It is not a reason to add other GitHub
-    /// behavior here.
-    // TODO(TRUNK-13783): When we know that a file is in GitLab's format, such as when the user sets
-    // `TRUNK_CODEOWNERS_TYPE` to `gitlab`, use GitLab's standard behavior instead
+    /// the file first, even for a repository on GitHub. For a file that is certainly GitLab's, the
+    /// standard behavior is the right one, so do not add other GitHub behavior here.
     pub fn last_match(&self, path: &str) -> Option<&Entry> {
         self.index
             .candidates([path])
